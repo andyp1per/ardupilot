@@ -131,6 +131,12 @@
 
 #define START_OF_WEEK_THRESHOLD_MS  (60UL * AP_MSEC_PER_SEC)
 #define END_OF_WEEK_THRESHOLD_MS  AP_MSEC_PER_WEEK - START_OF_WEEK_THRESHOLD_MS
+// largest step in time of week across a rollover that is taken as a real
+// one (strictly below): one epoch at 1 Hz, or up to 8 missed epochs at 5 Hz
+#define ROLLOVER_MAX_ITOW_STEP_MS  2000UL
+// how much longer the step in time of week across a rollover may be than
+// the time that passed on our clock since the previous NAV-PVT
+#define ROLLOVER_ITOW_STEP_TOLERANCE_MS  150UL
 
 class RTCM3_Parser;
 
@@ -812,6 +818,7 @@ private:
     uint8_t         _hardware_generation { UBLOX_UNKNOWN_HARDWARE_GENERATION };
     uint8_t         _hardware_variant;
     uint32_t        _last_pvt_itow;
+    uint32_t        _last_pvt_ms;   // AP_HAL::millis() at the previous NAV-PVT
     uint32_t        _last_relposned_itow;
     uint32_t        _last_relposned_ms;
 

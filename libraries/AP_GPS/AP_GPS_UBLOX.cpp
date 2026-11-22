@@ -1655,6 +1655,12 @@ AP_GPS_UBLOX::_parse_gps(void)
               _buffer.solution.fix_type);
         _check_new_itow(_buffer.solution.itow);
         if (havePvtMsg) {
+            // Keep week and time of week a consistent pair, as MSG_TIMEGPS
+            // does. Otherwise a NAV-SOL that carries the new week ahead of
+            // the first NAV-PVT of that week leaves time_week_ms at the end
+            // of the old week, and the rollover check in MSG_PVT would
+            // increment the week a second time (time one week ahead).
+            state.time_week_ms = _buffer.solution.itow;
             state.time_week = _buffer.solution.week;
             break;
         }
@@ -1759,11 +1765,16 @@ AP_GPS_UBLOX::_parse_gps(void)
             _last_pvt_itow != 0 &&
             _buffer.pvt.itow < _last_pvt_itow &&
             state.time_week_ms > END_OF_WEEK_THRESHOLD_MS &&
-            _buffer.pvt.itow < START_OF_WEEK_THRESHOLD_MS) {
+            _buffer.pvt.itow < START_OF_WEEK_THRESHOLD_MS &&
+            _buffer.pvt.itow + AP_MSEC_PER_WEEK - _last_pvt_itow < ROLLOVER_MAX_ITOW_STEP_MS &&
+            state.status >= AP_GPS::GPS_OK_FIX_2D &&
+            _buffer.pvt.itow + AP_MSEC_PER_WEEK - _last_pvt_itow <=
+                uint32_t(AP_HAL::millis() - _last_pvt_ms) + ROLLOVER_ITOW_STEP_TOLERANCE_MS) {
             state.time_week++;
         }
 
         _last_pvt_itow = _buffer.pvt.itow;
+        _last_pvt_ms = AP_HAL::millis();
         _last_pos_time        = _buffer.pvt.itow;
         state.location.lng    = _buffer.pvt.lon;
         state.location.lat    = _buffer.pvt.lat;
