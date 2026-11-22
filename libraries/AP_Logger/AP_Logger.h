@@ -248,6 +248,18 @@ public:
 
     void StopLogging();
 
+    // Support for the compressed log download (AP_Filesystem_LogZ, may be
+    // called from another thread than the main one). Gives the path of the
+    // file that holds a log and the number in its name; list_entry is the
+    // log number of LOG_ENTRY / LOG_REQUEST_DATA. being_written says whether
+    // that file is the log being written now. False when the feature is
+    // switched off (LOG_ZFTP), the entry does not exist or the logs are not
+    // kept in files.
+    bool compressed_download_file(uint16_t list_entry, char *path, uint8_t path_len, uint16_t &file_number, bool &being_written);
+
+    // whether the compressed log download is switched on (LOG_ZFTP)
+    bool compressed_download_enabled() const { return _params.compressed_download > 0; }
+
     void Write_Parameter(const char *name, float value);
     void Write_Event(LogEvent id);
     void Write_Error(LogErrorSubsystem sub_system,
@@ -353,6 +365,7 @@ public:
         AP_Float blk_ratemax;
         AP_Float disarm_ratemax;
         AP_Int16 max_log_files;
+        AP_Int8 compressed_download;
     } _params;
 
     const struct LogStructure *structure(uint16_t num) const;

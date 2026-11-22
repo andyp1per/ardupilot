@@ -60,6 +60,11 @@ static AP_Filesystem_Sys fs_sys;
 static AP_Filesystem_Mission fs_mission;
 #endif
 
+#include "AP_Filesystem_LogZ.h"
+#if AP_FILESYSTEM_LOGZ_ENABLED
+static AP_Filesystem_LogZ fs_logz;
+#endif
+
 /*
   mapping from filesystem prefix to backend
  */
@@ -76,6 +81,9 @@ const AP_Filesystem::Backend AP_Filesystem::backends[] = {
 #endif
 #if AP_FILESYSTEM_MISSION_ENABLED
     { "@MISSION", fs_mission },
+#endif
+#if AP_FILESYSTEM_LOGZ_ENABLED
+    { AP_FILESYSTEM_LOGZ_PREFIX, fs_logz },
 #endif
 };
 
@@ -122,6 +130,19 @@ const AP_Filesystem::Backend &AP_Filesystem::backend_by_fd(int &fd) const
     const uint8_t idx = uint32_t(fd) / MAX_FD_PER_BACKEND;
     fd -= idx * MAX_FD_PER_BACKEND;
     return backends[idx];
+}
+
+/*
+  true when fd is an open stream of the compressed log download (@LOGZ)
+ */
+bool AP_Filesystem::fd_is_logz_stream(int fd) const
+{
+#if AP_FILESYSTEM_LOGZ_ENABLED
+    const Backend &backend = backend_by_fd(fd);
+    return &backend.fs == &fs_logz && fs_logz.is_stream(fd);
+#else
+    return false;
+#endif
 }
 
 int AP_Filesystem::open(const char *fname, int flags, bool allow_absolute_paths)

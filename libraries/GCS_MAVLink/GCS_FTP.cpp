@@ -24,6 +24,7 @@
 #include "GCS.h"
 
 #include <AP_Filesystem/AP_Filesystem.h>
+#include <AP_Logger/AP_Logger.h>
 #include <AP_HAL/utility/sparse-endian.h>
 #include <AP_BoardConfig/AP_BoardConfig.h>
 
@@ -33,6 +34,55 @@ struct GCS_MAVLINK::ftp_state GCS_MAVLINK::ftp;
 
 // timeout for session inactivity
 #define FTP_SESSION_TIMEOUT 3000
+
+// a compressed log (@LOGZ) is closed after this long without a reply sent
+#define FTP_LOGZ_IDLE_TIMEOUT 10000
+
+// a compressed log is sent at the full rate of the link only on links that
+// carry at least this many bytes per second (460800 baud and up)
+#define FTP_LOGZ_FULL_RATE_MIN_BW 40000U
+
+/*
+  true when the request does not come from the client and session that
+  opened the compressed log
+ */
+bool GCS_MAVLINK::ftp_logz_is_foreign(const struct pending_ftp &request)
+{
+    return request.session != ftp.current_session ||
+           request.sysid != ftp.logz.sysid ||
+           request.compid != ftp.logz.compid;
+}
+
+/*
+  close the stream of the compressed log download, if one is open
+ */
+void GCS_MAVLINK::ftp_logz_close(void)
+{
+    if (ftp.logz.open && ftp.fd != -1) {
+        AP::FS().close(ftp.fd);
+        ftp.fd = -1;
+        ftp.current_session = -1;
+    }
+    ftp.logz.open = false;
+    ftp.logz.give_way = false;
+}
+
+/*
+  true when the stream of the compressed log has to end now: another
+  MAVFTP client is waiting, the vehicle armed, or somebody downloads a log
+  with LOG_REQUEST_DATA (which would have to share the link with it)
+ */
+bool GCS_MAVLINK::ftp_logz_must_stop(void)
+{
+    if (ftp.logz.give_way || hal.util->get_soft_armed()) {
+        return true;
+    }
+#if HAL_LOGGING_ENABLED
+    return AP::logger().in_log_download();
+#else
+    return false;
+#endif
+}
 
 bool GCS_MAVLINK::ftp_init(void) {
 
@@ -87,6 +137,12 @@ void GCS_MAVLINK::handle_file_transfer_protocol(const mavlink_message_t &msg) {
         request.sysid = msg.sysid;
         request.compid = msg.compid;
         memcpy(request.data, &packet.payload[12], sizeof(packet.payload) - 12);
+
+        if (ftp.logz.open && ftp_logz_is_foreign(request)) {
+            // another client: a running burst of a compressed log (@LOGZ)
+            // ends at once so that this request is handled without waiting
+            ftp.logz.give_way = true;
+        }
 
         if (!ftp.requests->push(request)) {
             // dropping the message, no buffer space to queue it in
@@ -149,6 +205,15 @@ void GCS_MAVLINK::ftp_push_replies(pending_ftp &reply)
     ftp.last_send_ms = AP_HAL::millis(); // Used to detect active FTP session
 
     while (!send_ftp_reply(reply)) {
+        if (ftp.logz.open && ftp.logz.full_rate && reply.req_opcode == FTP_OP::BurstReadFile) {
+            if (ftp_logz_must_stop()) {
+                // the stream has to give way: this packet is not sent
+                return;
+            }
+            // keep the transmit buffer of a fast link from running empty
+            hal.scheduler->delay_microseconds(500);
+            continue;
+        }
         hal.scheduler->delay(2);
     }
 
@@ -176,8 +241,23 @@ void GCS_MAVLINK::ftp_worker(void) {
         bool skip_push_reply = false;
 
         while (ftp.requests == nullptr || !ftp.requests->pop(request)) {
+            // an open compressed log (@LOGZ) holds memory and a file: close
+            // it when the vehicle arms or when its reader went away without
+            // ending the session
+            if (ftp.logz.open &&
+                (ftp_logz_must_stop() ||
+                 AP_HAL::millis() - ftp.last_send_ms > FTP_LOGZ_IDLE_TIMEOUT)) {
+                ftp_logz_close();
+            }
             // nothing to handle, delay ourselves a bit then check again. Ideally we'd use conditional waits here
             hal.scheduler->delay(2);
+        }
+
+        // A compressed log (@LOGZ) never stands in the way: a request of
+        // another client or session closes the stream first and is then
+        // handled as if no stream had been open. Arming closes it too.
+        if (ftp.logz.open && (ftp_logz_must_stop() || ftp_logz_is_foreign(request))) {
+            ftp_logz_close();
         }
 
         // if it's a rerequest and we still have the last response then send it
@@ -224,6 +304,7 @@ void GCS_MAVLINK::ftp_worker(void) {
                 // close the old session
                 AP::FS().close(ftp.fd);
                 ftp.fd = -1;
+                ftp.logz.open = false;
                 ftp.current_session = -1;
             }
             // dispatch the command as needed
@@ -237,6 +318,7 @@ void GCS_MAVLINK::ftp_worker(void) {
                     if (ftp.fd != -1) {
                         AP::FS().close(ftp.fd);
                         ftp.fd = -1;
+                        ftp.logz.open = false;
                     }
                     ftp.current_session = -1;
                     reply.opcode = FTP_OP::Ack;
@@ -253,6 +335,7 @@ void GCS_MAVLINK::ftp_worker(void) {
                             // the file
                             AP::FS().close(ftp.fd);
                             ftp.fd = -1;
+                            ftp.logz.open = false;
                             ftp.current_session = -1;
                         }
                         if (ftp.fd != -1) {
@@ -294,6 +377,15 @@ void GCS_MAVLINK::ftp_worker(void) {
                         if (strncmp((const char *)request.data, "@PARAM/param.pck", 16) == 0) {
                             ftp.need_banner_send_mask |= 1U<<reply.chan;
                         }
+                        // a stream of the compressed log download (the
+                        // file system says so, whatever the spelling of
+                        // the path): remember whose it is and on which link
+                        ftp.logz.open = AP::FS().fd_is_logz_stream(ftp.fd);
+                        ftp.logz.full_rate = false;
+                        ftp.logz.give_way = false;
+                        ftp.logz.sysid = request.sysid;
+                        ftp.logz.compid = request.compid;
+                        ftp.logz.chan = request.chan;
                         break;
                     }
                 case FTP_OP::ReadFile:
@@ -364,6 +456,7 @@ void GCS_MAVLINK::ftp_worker(void) {
                         }
                         ftp.mode = FTP_FILE_MODE::Write;
                         ftp.current_session = request.session;
+                        ftp.logz.open = false;
 
                         reply.opcode = FTP_OP::Ack;
                         break;
@@ -494,6 +587,7 @@ void GCS_MAVLINK::ftp_worker(void) {
                           faster transfers
                          */
                         uint32_t burst_delay_ms = 0;
+                        ftp.logz.full_rate = false;
                         if (valid_channel(request.chan)) {
                             auto *port = mavlink_comm_port[request.chan];
                             if (port != nullptr && port->get_flow_control() != AP_HAL::UARTDriver::FLOW_CONTROL_ENABLE) {
@@ -501,11 +595,33 @@ void GCS_MAVLINK::ftp_worker(void) {
                                 const uint16_t pkt_size = PAYLOAD_SIZE(request.chan, FILE_TRANSFER_PROTOCOL) - (sizeof(reply.data) - max_read);
                                 burst_delay_ms = 3000 * pkt_size / bw;
                             }
+                            /*
+                              a compressed log (@LOGZ) is sent like a
+                              log download with LOG_REQUEST_DATA: as fast
+                              as the transmit buffer of the link drains.
+                              Only on the link it was opened on and only
+                              on a fast link (never a telemetry radio);
+                              all other files and links keep the limit.
+                             */
+                            ftp.logz.full_rate = ftp.logz.open &&
+                                request.chan == ftp.logz.chan &&
+                                port != nullptr &&
+                                port->bw_in_bytes_per_second() >= FTP_LOGZ_FULL_RATE_MIN_BW;
+                            if (ftp.logz.full_rate) {
+                                burst_delay_ms = 0;
+                            }
                         }
 
                         // this transfer size is enough for a full parameter file with max parameters
                         const uint32_t transfer_size = 500;
                         for (uint32_t i = 0; (i < transfer_size); i++) {
+                            if (ftp.logz.open && ftp_logz_must_stop()) {
+                                // the vehicle armed or another client is
+                                // waiting: end the burst here. The stream
+                                // is closed before the next request.
+                                ftp_error(reply, FTP_ERROR::Fail);
+                                break;
+                            }
                             // fill the buffer
                             const ssize_t read_bytes = AP::FS().read(ftp.fd, reply.data, MIN(sizeof(reply.data), max_read));
                             if (read_bytes == -1) {
@@ -538,6 +654,11 @@ void GCS_MAVLINK::ftp_worker(void) {
                             // prep the reply to be used again
                             reply.seq_number++;
 
+                            if (ftp.logz.open && ftp.logz.full_rate) {
+                                // no pause between the packets: the wait for
+                                // space in the transmit buffer sets the pace
+                                continue;
+                            }
                             hal.scheduler->delay(burst_delay_ms);
                         }
 

@@ -76,6 +76,9 @@ public:
 
     // functions that closely match the equivalent posix calls
     int open(const char *fname, int flags, bool allow_absolute_paths = false);
+
+    // true when fd is an open stream of the compressed log download (@LOGZ)
+    bool fd_is_logz_stream(int fd) const;
     int close(int fd);
     int32_t read(int fd, void *buf, uint32_t count);
     int32_t write(int fd, const void *buf, uint32_t count);

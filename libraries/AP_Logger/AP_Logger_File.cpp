@@ -642,6 +642,35 @@ int16_t AP_Logger_File::get_log_data(const uint16_t list_entry, const uint16_t p
     return ret;
 }
 
+/*
+  path of the file of a log, for the compressed log download
+ */
+bool AP_Logger_File::get_log_file_path(const uint16_t list_entry, char *path, const uint8_t path_len, uint16_t &file_number, bool &being_written)
+{
+    if (!_initialised || recent_open_error()) {
+        return false;
+    }
+    const uint16_t log_num = log_num_from_list_entry(list_entry);
+    if (log_num == 0) {
+        // that failed - probably no logs
+        return false;
+    }
+    const int len = hal.util->snprintf(path, path_len, "%s/%08u.BIN", _log_directory, (unsigned)log_num);
+    if (len <= 0 || len >= path_len) {
+        return false;
+    }
+    file_number = log_num;
+
+    // Is it the log that is open for writing? Without the semaphore we
+    // cannot tell: say yes, the caller then closes it first.
+    being_written = _write_fd != -1;
+    if (being_written && write_fd_semaphore.take(20)) {
+        being_written = _write_fd != -1 && _write_filename != nullptr && strcmp(_write_filename, path) == 0;
+        write_fd_semaphore.give();
+    }
+    return true;
+}
+
 void AP_Logger_File::end_log_transfer()
 {
     if (_read_fd != -1) {

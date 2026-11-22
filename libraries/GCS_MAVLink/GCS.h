@@ -1031,12 +1031,27 @@ private:
         int16_t current_session;
         uint32_t last_send_ms;
         uint8_t need_banner_send_mask;
+        // the open file is a stream of the compressed log download
+        // (@LOGZ): who opened it and on which link, and whether it has to
+        // give way to a request of another client
+        struct {
+            bool open;
+            bool full_rate;
+            volatile bool give_way;
+            uint8_t sysid;
+            uint8_t compid;
+            mavlink_channel_t chan;
+        } logz;
     };
     static struct ftp_state ftp;
 
     static void ftp_error(struct pending_ftp &response, FTP_ERROR error); // FTP helper method for packing a NAK
     static int gen_dir_entry(char *dest, size_t space, const char * path, const struct dirent * entry); // FTP helper for emitting a dir response
     static void ftp_list_dir(struct pending_ftp &request, struct pending_ftp &response);
+
+    static bool ftp_logz_is_foreign(const struct pending_ftp &request);
+    static void ftp_logz_close(void);
+    static bool ftp_logz_must_stop(void);
 
     bool ftp_init(void);
     void handle_file_transfer_protocol(const mavlink_message_t &msg);
