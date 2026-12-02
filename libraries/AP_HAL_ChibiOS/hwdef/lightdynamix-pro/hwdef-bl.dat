@@ -41,6 +41,10 @@ PA4  IMU1_CS CS
 PE4  IMU2_CS CS
 PB12 FLASH_CS CS
 
+# ELRS UART line levels must be high or floating for a correct boot
+PC6 USART6_TX USART6 OUTPUT HIGH
+PC7 USART6_RX USART6 OUTPUT HIGH
+
 # support flashing from SD card
 define CH_CFG_USE_MEMCORE 1
 define CH_CFG_USE_HEAP 1
