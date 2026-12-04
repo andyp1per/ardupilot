@@ -15,6 +15,12 @@ in `../lightdynamix-motherboard/TrayLanding.md`.
   Pyro's pyro trigger outputs on PA2/PA3/PD12/PD13 and keeps everything
   else, including the Pyro's IMU probe list (ICM42688, ICM42605, ICM20602,
   MPU6000, all `ROTATION_PITCH_180_YAW_270`) and OSD off.
+- The boards fit one IMU, the ICM42688 on SPI1. The second IMU position
+  on SPI4 is empty, so the other probes find nothing and `INS_ACC2_ID`
+  stays 0. That is not a fault.
+- Builds from `d68b4de574` on report the board as "Pixel" at boot and in
+  logs. Earlier pixelmb builds reported "Pyro", the name of the target
+  they include; board ID 5282 tells them apart from a real Pyro build.
 - `define ADVANCED_FAILSAFE 1` in `hwdef.dat` has no effect on 4.6. The
   advanced failsafe is compiled in through `lightdynamix-pixel`'s
   `AP_COPTER_ADVANCED_FAILSAFE_ENABLED 1`.
