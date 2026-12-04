@@ -113,6 +113,10 @@ The fleet's tune, as in `defaults.parm`:
   drones 180/187 gave 0.30, so 187 carries more drag than the fleet. With
   GPS this only affects the EKF wind estimate and dead reckoning.
 - `ANGLE_MAX` 4500, `WPNAV_ACCEL` 1000, `PSC_JERK_XY` 60.
+- Show landings hold at 25 cm until the horizontal error settles
+  (`SHOW_HOLD_ALT` 0.25, `ERR` 0.03, `TMIN`/`TMAX` 2/7, `AERR` 0.08,
+  `TOUT` 10; `TrayLanding.md` section 7). It was flown in the September
+  2026 tray sweeps only; the fleet does not fly it yet.
 
 ## Position control limits
 
