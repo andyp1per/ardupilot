@@ -4,7 +4,7 @@ Thomas Blommaert (Aerora) sent the patches below on 2 December 2026 for
 review. We reviewed them on 3 December and test-applied them to this
 branch on 4 December. The GPS rollover pair went onto beta on 4 December
 as `1527f822e9` and `d1702ee6a4`, and @LOGZ as `78fe9f737a`.
-On 4 December @LOGZ became gzip files (`1f132568f3`, `1047e27158`).
+On 4 December @LOGZ became gzip files (`e2e408ad81`, `fb72873088`).
 SHOW_LINK_LED is still to take.
 
 State when written: `lightdynamix-4.6-beta` at `00a72f845b`, the same
@@ -111,7 +111,7 @@ byte again.
 
 The format changed on 4 December: every @LOGZ file is now a gzip file
 (RFC 1952) that any gzip reader unpacks, so Mission Planner and pymavlink
-need no reader of their own (`1f132568f3`, `1047e27158`):
+need no reader of their own (`e2e408ad81`, `fb72873088`):
 
 - The columnar filter is gone, since a gzip reader cannot undo it. Each
   32 KB block is still encoded on its own, now as a non-final DEFLATE
