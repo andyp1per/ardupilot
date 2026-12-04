@@ -175,7 +175,7 @@ PD2  SDMMC1_CMD SDMMC1
 
 define HAL_OS_FATFS_IO 1
 
-# compressed log download over MAVFTP (@LOGZ) for Aerora's ground software
+# compressed log download over MAVFTP (@LOGZ), the logs as gzip files
 define AP_FILESYSTEM_LOGZ_ENABLED 1
 
 # ----------------- DMA ------------------------

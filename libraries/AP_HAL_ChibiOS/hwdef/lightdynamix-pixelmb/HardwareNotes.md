@@ -93,8 +93,9 @@ written disarmed, the PC 1 m from the module:
   would send 10 LOG_DATA per call and could run 3-4 Mbaud without loss;
   `SERIALn_BAUD` takes any rate above 2000 as given. Whether the
   motherboard routes RTS/CTS to the WiFi connector is still to be checked.
-- The compressed download (@LOGZ) sends 0.36-0.46 of the data over the same
-  link.
+- The compressed download (@LOGZ) sends a gzip file of the log over MAVFTP:
+  0.33 of the bench log, 0.40-0.58 of fleet flight logs. It is not held to
+  one packet per call, so it runs at the rate of the link.
 
 ## Moving a Pixel from the Pyro target
 
