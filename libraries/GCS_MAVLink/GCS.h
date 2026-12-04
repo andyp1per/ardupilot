@@ -1031,6 +1031,7 @@ private:
         int16_t current_session;
         uint32_t last_send_ms;
         uint8_t need_banner_send_mask;
+#if AP_FILESYSTEM_LOGZ_ENABLED
         // the open file is a stream of the compressed log download
         // (@LOGZ): who opened it and on which link, and whether it has to
         // give way to a request of another client
@@ -1042,6 +1043,7 @@ private:
             uint8_t compid;
             mavlink_channel_t chan;
         } logz;
+#endif
     };
     static struct ftp_state ftp;
 
@@ -1049,9 +1051,11 @@ private:
     static int gen_dir_entry(char *dest, size_t space, const char * path, const struct dirent * entry); // FTP helper for emitting a dir response
     static void ftp_list_dir(struct pending_ftp &request, struct pending_ftp &response);
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
     static bool ftp_logz_is_foreign(const struct pending_ftp &request);
     static void ftp_logz_close(void);
     static bool ftp_logz_must_stop(void);
+#endif
 
     bool ftp_init(void);
     void handle_file_transfer_protocol(const mavlink_message_t &msg);
