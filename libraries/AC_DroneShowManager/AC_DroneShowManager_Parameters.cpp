@@ -383,6 +383,7 @@ const AP_Param::GroupInfo AC_DroneShowManager::var_info[] = {
     // Note that the max parameter ID may appear in the middle of the above list.
 
     // 47 was SHOW_HOLD_TOUT in lightdynamix-4.6 builds
+    // 48 was SHOW_HOLD_SPD in lightdynamix-4.6 builds
 
     // Index 63 holds the parameters that the LightDynamix fork adds, in a table
     // of their own so that new Skybrush parameters never take their indexes.
@@ -448,6 +449,15 @@ const AP_Param::GroupInfo AC_DroneShowManager::var_info2[] = {
     // @Units: s
     // @User: Advanced
     AP_GROUPINFO("HOLD_TOUT", 6, AC_DroneShowManager, _params.landing_total_time_sec, DEFAULT_LANDING_TOTAL_TIME_SEC),
+
+    // @Param: HOLD_SPD
+    // @DisplayName: Descent speed after the landing hold
+    // @Description: Descent speed from the landing hold to the ground, used once the hold has ended and after every retry. Landings that never held, such as after a collective return to home, descend at LAND_SPEED throughout. Zero uses LAND_SPEED.
+    // @Range: 0 1
+    // @Increment: 0.01
+    // @Units: m/s
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_SPD", 7, AC_DroneShowManager, _params.landing_hold_descent_speed_m_sec, DEFAULT_LANDING_HOLD_DESCENT_SPEED_METERS_SEC),
 
     AP_GROUPEND
 };
