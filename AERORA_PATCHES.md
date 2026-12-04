@@ -95,8 +95,8 @@ light source. Both conflict with this commit:
 - `AC_DroneShowManager.h`: keep both sides. Skybrush's
   `vibration_warning_threshold`, `drone_index_in_show`, `show_id_hi/lo`
   and `config_hash_hi/lo` go first, then `link_led_mode`.
-- `AC_DroneShowManager_Parameters.cpp`: keep both. SHOW_LINK_LED stays at
-  index 60; Skybrush uses SHOW_ indexes up to 46 on beta.
+- `AC_DroneShowManager_Parameters.cpp`: keep both. See "Parameter
+  indexes" below for where SHOW_LINK_LED goes.
 - `AC_DroneShowManager_Lights.cpp`, top of the file: keep Skybrush's
   `LightInputSource` methods and Thomas's `LINK_TEST_*` defines.
 - `AC_DroneShowManager_Lights.cpp`, light precedence (three hunks): this
@@ -166,9 +166,12 @@ the SHOW_ table:
   42-46 on beta.
 - The SHOW_HOLD_* landing-hold parameters on `lightdynamix-4.6`, at 42-48.
 
-Those two sets overlap. If the landing-hold work ever moves onto beta, its
-parameters need new indexes. They must also avoid 47 and 48, which released
-`lightdynamix-4.6` builds already used (ARCH-22).
+Those two sets overlap. Since the landing hold moved onto beta, its
+parameters sit in a LightDynamix table of their own at SHOW_ index 63,
+as indexes 1-7 inside it, and Skybrush's 47 and 48 carry markers saying
+`lightdynamix-4.6` builds used them (ARCH-22). SHOW_LINK_LED can go in that
+table as index 8 instead of 60, unless Aerora's drones have stored values
+at 60 worth keeping. Ask Skybrush to leave 63 free in their table.
 
 ## Next steps
 
