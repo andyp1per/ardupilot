@@ -89,15 +89,27 @@ for a 2.24 MB log in 3.9 s. A decoder written from `logz_codec.h` alone
 gave back the SD card file byte for byte, with all 69 block CRCs and the
 stream CRC correct.
 
+Changed on beta after the pick, for Thomas to know:
+
+- It is off unless a board turns it on (`7428d126fa`, `76f24005bd`,
+  `2f89151cb6`, `0ac4d221f9`). LOG_ZFTP and the MAVFTP handling compile
+  out with it, and MAVFTP on other boards is the code it was before. The
+  pixel and Pro hwdefs turn it on, the Pyro and pixelmb through the pixel
+  (`1316946901`); other boards save about 4 KB of flash.
+- The backend takes a semaphore at every entry point (`13c1a14c31`), so
+  MAVFTP and a Lua `io.open("@LOGZ/1")` can no longer race. A Lua script
+  that opens a stream and never closes it still holds the 82 KB and blocks
+  MAVFTP from @LOGZ until it does.
+- The log lookup holds `_log_send_sem`, the lock the LOG_REQUEST download
+  holds around the same calls (`f9a609ae82`). `StopLogging` is still
+  called from the FTP thread; it takes the file backend's write lock as
+  it does for the LOG_REQUEST download.
+
+SITL after these changes: `@LOGZ/1` decoded to the SD card file byte for
+byte again.
+
 Points to raise with Thomas:
 
-- The backend has no lock. MAVFTP alone is safe, but a Lua
-  `io.open("@LOGZ/1")` would race it and could hold the 80 KB.
-- It calls logger functions (`get_num_logs`, `StopLogging`) from the FTP
-  thread. Upstream calls them only from the main thread, and they cache
-  directory state without a lock.
-- It is enabled for every board. Enable it only in the lightdynamix hwdefs,
-  with `LOG_ZFTP` behind the same define.
 - Only Aerora's reader understands the format, so it stays a fork feature
   and does not go upstream.
 - Opening a stream reports the raw log size, not the compressed one, so a
