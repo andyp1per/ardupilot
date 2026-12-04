@@ -47,7 +47,9 @@ public:
     int16_t get_log_data(uint16_t log_num, uint16_t page, uint32_t offset, uint16_t len, uint8_t *data) override;
     void end_log_transfer() override;
     uint16_t get_num_logs() override;
+#if AP_FILESYSTEM_LOGZ_ENABLED
     bool get_log_file_path(uint16_t list_entry, char *path, uint8_t path_len, uint16_t &file_number, bool &being_written) override;
+#endif
     void start_new_log(void) override;
     uint16_t find_oldest_log() override;
 

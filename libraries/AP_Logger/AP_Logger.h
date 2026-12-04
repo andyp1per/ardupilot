@@ -248,6 +248,7 @@ public:
 
     void StopLogging();
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
     // Support for the compressed log download (AP_Filesystem_LogZ, may be
     // called from another thread than the main one). Gives the path of the
     // file that holds a log and the number in its name; list_entry is the
@@ -259,6 +260,7 @@ public:
 
     // whether the compressed log download is switched on (LOG_ZFTP)
     bool compressed_download_enabled() const { return _params.compressed_download > 0; }
+#endif
 
     void Write_Parameter(const char *name, float value);
     void Write_Event(LogEvent id);
@@ -365,7 +367,9 @@ public:
         AP_Float blk_ratemax;
         AP_Float disarm_ratemax;
         AP_Int16 max_log_files;
+#if AP_FILESYSTEM_LOGZ_ENABLED
         AP_Int8 compressed_download;
+#endif
     } _params;
 
     const struct LogStructure *structure(uint16_t num) const;

@@ -190,6 +190,7 @@ const AP_Param::GroupInfo AP_Logger::var_info[] = {
     // @RebootRequired: True
     AP_GROUPINFO("_MAX_FILES", 12, AP_Logger, _params.max_log_files, MAX_LOG_FILES),
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
     // @Param: _ZFTP
     // @DisplayName: Compressed log download over MAVFTP
     // @Description: Offers every log on the SD card as a compressed stream in the virtual MAVFTP directory @LOGZ (file name: the log number of LOG_ENTRY, optionally followed by a dot and the offset to start from), for ground stations that know the format. Only readable while disarmed. Nothing is written to the SD card and the normal log download is unchanged. 0 removes the directory.
@@ -199,6 +200,7 @@ const AP_Param::GroupInfo AP_Logger::var_info[] = {
     // Index 60 on purpose: far away from the indexes upstream uses (0-12) or
     // may add, so a stored value is never reinterpreted after a rebase.
     AP_GROUPINFO("_ZFTP", 60, AP_Logger, _params.compressed_download, 1),
+#endif
 
     AP_GROUPEND
 };
@@ -805,6 +807,7 @@ void AP_Logger::StopLogging()
     FOR_EACH_BACKEND(stop_logging());
 }
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
 bool AP_Logger::compressed_download_file(uint16_t list_entry, char *path, uint8_t path_len, uint16_t &file_number, bool &being_written)
 {
     if (_next_backend == 0 || !compressed_download_enabled()) {
@@ -816,6 +819,7 @@ bool AP_Logger::compressed_download_file(uint16_t list_entry, char *path, uint8_
     }
     return backends[0]->get_log_file_path(list_entry, path, path_len, file_number, being_written);
 }
+#endif
 
 uint16_t AP_Logger::find_last_log() const {
     if (_next_backend == 0) {

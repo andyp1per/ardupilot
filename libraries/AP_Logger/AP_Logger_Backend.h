@@ -80,10 +80,12 @@ public:
     virtual uint16_t get_num_logs() = 0;
     virtual uint16_t find_oldest_log();
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
     // path of the file that holds a log, the number in its name and whether
     // it is the log being written now, for backends that keep one file per
     // log
     virtual bool get_log_file_path(uint16_t list_entry, char *path, uint8_t path_len, uint16_t &file_number, bool &being_written) { return false; }
+#endif
 
     virtual bool logging_started(void) const = 0;
 

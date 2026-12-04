@@ -642,6 +642,7 @@ int16_t AP_Logger_File::get_log_data(const uint16_t list_entry, const uint16_t p
     return ret;
 }
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
 /*
   path of the file of a log, for the compressed log download
  */
@@ -670,6 +671,7 @@ bool AP_Logger_File::get_log_file_path(const uint16_t list_entry, char *path, co
     }
     return true;
 }
+#endif
 
 void AP_Logger_File::end_log_transfer()
 {
