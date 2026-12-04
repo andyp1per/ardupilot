@@ -382,6 +382,73 @@ const AP_Param::GroupInfo AC_DroneShowManager::var_info[] = {
     // Currently used max parameter ID: 46; update this if you add more parameters.
     // Note that the max parameter ID may appear in the middle of the above list.
 
+    // 47 was SHOW_HOLD_TOUT in lightdynamix-4.6 builds
+
+    // Index 63 holds the parameters that the LightDynamix fork adds, in a table
+    // of their own so that new Skybrush parameters never take their indexes.
+    AP_SUBGROUPEXTENSION("", 63, AC_DroneShowManager, var_info2),
+
+    AP_GROUPEND
+};
+
+/*
+  SHOW_ parameters added by the LightDynamix fork
+ */
+const AP_Param::GroupInfo AC_DroneShowManager::var_info2[] = {
+    // @Param: HOLD_ALT
+    // @DisplayName: Landing hold altitude
+    // @Description: Altitude above the takeoff position where the landing pauses until the horizontal position error settles. The wind drops off close to the ground and the position controller needs a few seconds to follow it. The drone stops a few centimeters below this altitude (about 10 cm at LAND_SPEED 30). Zero turns the hold off.
+    // @Range: 0 2
+    // @Increment: 0.05
+    // @Units: m
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_ALT", 1, AC_DroneShowManager, _params.landing_hold_altitude_m, DEFAULT_LANDING_HOLD_ALTITUDE_METERS),
+
+    // @Param: HOLD_ERR
+    // @DisplayName: Landing hold horizontal error
+    // @Description: Horizontal position error that ends the landing hold. Set it above the noise of the position estimate, otherwise the hold always runs to SHOW_HOLD_TMAX.
+    // @Range: 0.005 0.5
+    // @Increment: 0.005
+    // @Units: m
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_ERR", 2, AC_DroneShowManager, _params.landing_hold_xy_error_m, DEFAULT_LANDING_HOLD_XY_ERROR_METERS),
+
+    // @Param: HOLD_TMAX
+    // @DisplayName: Landing hold time limit
+    // @Description: The landing hold ends after this many seconds even if the horizontal position error never settles, so a drone that lost its RTK fix still lands.
+    // @Range: 0 20
+    // @Increment: 0.5
+    // @Units: s
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_TMAX", 3, AC_DroneShowManager, _params.landing_hold_timeout_sec, DEFAULT_LANDING_HOLD_TIMEOUT_SEC),
+
+    // @Param: HOLD_TMIN
+    // @DisplayName: Landing hold shortest time
+    // @Description: The landing hold lasts at least this long, even if the horizontal position error is already below SHOW_HOLD_ERR when the drone arrives. The error dips below the threshold on its own while the position integrator is still catching up with the wind close to the ground.
+    // @Range: 0 10
+    // @Increment: 0.5
+    // @Units: s
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_TMIN", 4, AC_DroneShowManager, _params.landing_hold_min_time_sec, DEFAULT_LANDING_HOLD_MIN_TIME_SEC),
+
+    // @Param: HOLD_AERR
+    // @DisplayName: Landing hold retry error
+    // @Description: Horizontal position error that sends the landing back up to SHOW_HOLD_ALT to settle again, for example when a gust hits during the final descent. Zero lands whatever the error is once the hold has finished.
+    // @Range: 0 0.5
+    // @Increment: 0.01
+    // @Units: m
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_AERR", 5, AC_DroneShowManager, _params.landing_hold_abort_error_m, DEFAULT_LANDING_HOLD_ABORT_ERROR_METERS),
+
+    // @Param: HOLD_TOUT
+    // @DisplayName: Landing time limit
+    // @Description: Time limit on the whole landing, measured from the start of the landing stage. After it the drone descends whatever its position error is, so a drone can never be left hovering over its tray. Zero removes the limit.
+    // @Range: 0 60
+    // @Increment: 1
+    // @Units: s
+    // @User: Advanced
+    AP_GROUPINFO("HOLD_TOUT", 6, AC_DroneShowManager, _params.landing_total_time_sec, DEFAULT_LANDING_TOTAL_TIME_SEC),
+
     AP_GROUPEND
 };
 

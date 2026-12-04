@@ -55,6 +55,7 @@ AC_DroneShowManager::AC_DroneShowManager() :
     bool ok = true;
 
     AP_Param::setup_object_defaults(this, var_info);
+    AP_Param::setup_object_defaults(this, var_info2);
     
     ok &= (sb_trajectory_stats_init(&_trajectory_stats) == SB_SUCCESS);
     ok &= (sb_screenplay_init(&_screenplay) == SB_SUCCESS);
