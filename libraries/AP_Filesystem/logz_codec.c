@@ -30,7 +30,6 @@ void logz_init(logz_work_t *w)
     uint16_t i;
 
     memset(w, 0, sizeof(*w));
-    w->len[LOGZ_FMT_ID] = LOGZ_FMT_LEN;
 
     // Fixed Huffman codes of RFC 1951 section 3.2.6, sent starting from
     // their most significant bit: store them reversed
@@ -39,104 +38,6 @@ void logz_init(logz_work_t *w)
     }
     for (i = 144; i < 256; i++) {
         w->literal_code[i] = reverse_bits((uint16_t)(0x190u + (i - 144u)), 9);
-    }
-}
-
-void logz_scan_formats(logz_work_t *w, const uint8_t *data, uint32_t n)
-{
-    uint32_t p = 0;
-
-    while (p + 3 <= n) {
-        if (data[p] == LOGZ_HEAD1 && data[p + 1] == LOGZ_HEAD2) {
-            const uint8_t id = data[p + 2];
-            const uint32_t len = w->len[id];
-            if (len > 3 && p + len <= n) {
-                if (id == LOGZ_FMT_ID) {
-                    // FMT body: type, length, name[4], format[16], labels[64]
-                    const uint8_t type = data[p + 3];
-                    const uint8_t length = data[p + 4];
-                    if (type != LOGZ_FMT_ID && length > 3) {
-                        w->len[type] = length;
-                    }
-                }
-                p += len;
-                continue;
-            }
-        }
-        p++;
-    }
-}
-
-void logz_filter(logz_work_t *w, const uint8_t *in, uint32_t n, uint8_t *out)
-{
-    uint32_t p, s, pos;
-    uint16_t id;
-
-    memset(w->count, 0, sizeof(w->count));
-    memset(w->seen, 0, sizeof(w->seen));
-    memset(w->last, 0, sizeof(w->last));
-
-    // Pass 1: count the messages per id; s becomes the length of the skeleton
-    s = 0;
-    for (p = 0; p < n;) {
-        if (p + 3 <= n && in[p] == LOGZ_HEAD1 && in[p + 1] == LOGZ_HEAD2) {
-            const uint32_t len = w->len[in[p + 2]];
-            if (len > 3 && p + len <= n) {
-                w->count[in[p + 2]]++;
-                p += len;
-                s += 3;
-                continue;
-            }
-        }
-        p++;
-        s++;
-    }
-
-    // The sections follow the skeleton, in ascending id order
-    pos = s;
-    for (id = 0; id < 256; id++) {
-        w->base[id] = (uint16_t)pos;
-        if (w->count[id]) {
-            pos += (uint32_t)w->count[id] * (w->len[id] - 3u);
-        }
-    }
-
-    // Pass 2: write the skeleton and scatter the bodies into their sections
-    s = 0;
-    for (p = 0; p < n;) {
-        if (p + 3 <= n && in[p] == LOGZ_HEAD1 && in[p + 1] == LOGZ_HEAD2) {
-            const uint8_t mid = in[p + 2];
-            const uint32_t len = w->len[mid];
-            if (len > 3 && p + len <= n) {
-                const uint32_t body_len = len - 3;
-                const uint8_t *body = in + p + 3;
-                const uint32_t stride = w->count[mid];
-                uint8_t *dst = out + w->base[mid] + w->seen[mid];
-                uint32_t k;
-
-                out[s++] = LOGZ_HEAD1;
-                out[s++] = LOGZ_HEAD2;
-                out[s++] = mid;
-
-                if (w->last[mid]) {
-                    const uint8_t *previous = in + w->last[mid];
-                    for (k = 0; k < body_len; k++, dst += stride) {
-                        *dst = (uint8_t)(body[k] - previous[k]);
-                    }
-                } else {
-                    for (k = 0; k < body_len; k++, dst += stride) {
-                        *dst = body[k];
-                    }
-                }
-
-                // p + 3 is never zero, so zero can mean "no previous message"
-                w->last[mid] = (uint16_t)(p + 3);
-                w->seen[mid]++;
-                p += len;
-                continue;
-            }
-        }
-        out[s++] = in[p++];
     }
 }
 
@@ -163,6 +64,20 @@ static inline void put_bits(logz_bit_writer_t *bw, uint32_t value, uint8_t count
         bw->bits >>= 8;
         bw->count = (uint8_t)(bw->count - 8);
     }
+}
+
+// Empty stored block, not the final one: three bits of block header, the
+// rest of the byte, then LEN = 0 and NLEN = 0xFFFF. Ends on a byte boundary.
+static void put_sync_flush(logz_bit_writer_t *bw)
+{
+    put_bits(bw, 0, 3);
+    if (bw->count) {
+        put_bits(bw, 0, (uint8_t)(8 - bw->count));
+    }
+    put_bits(bw, 0, 8);
+    put_bits(bw, 0, 8);
+    put_bits(bw, 0xFF, 8);
+    put_bits(bw, 0xFF, 8);
 }
 
 static inline uint8_t floor_log2(uint32_t value)
@@ -230,7 +145,10 @@ static inline uint32_t match_length(const uint8_t *in, uint32_t candidate, uint3
     return length;
 }
 
-uint32_t logz_deflate(logz_work_t *w, const uint8_t *in, uint32_t n, uint8_t *out, uint32_t out_max)
+// Compresses in[0..n) as one block with the fixed Huffman codes, not the
+// final one, followed by an empty stored block, into out[0..out_max).
+// Returns the length, or 0 when it does not fit in out_max bytes.
+static uint32_t deflate_fixed(logz_work_t *w, const uint8_t *in, uint32_t n, uint8_t *out, uint32_t out_max)
 {
     logz_bit_writer_t bw;
     uint32_t p = 0;
@@ -244,8 +162,8 @@ uint32_t logz_deflate(logz_work_t *w, const uint8_t *in, uint32_t n, uint8_t *ou
 
     memset(w->hash, 0, sizeof(w->hash));
 
-    // BFINAL = 1, BTYPE = 01 (fixed Huffman codes)
-    put_bits(&bw, 1, 1);
+    // BFINAL = 0, BTYPE = 01 (fixed Huffman codes)
+    put_bits(&bw, 0, 1);
     put_bits(&bw, 1, 2);
 
     while (p < n && !bw.overflow) {
@@ -298,9 +216,9 @@ uint32_t logz_deflate(logz_work_t *w, const uint8_t *in, uint32_t n, uint8_t *ou
         }
     }
 
-    // End of block (code 256: seven zero bits), then flush the last byte
+    // End of block (code 256: seven zero bits)
     put_bits(&bw, 0, 7);
-    put_bits(&bw, 0, 7);
+    put_sync_flush(&bw);
 
     return bw.overflow ? 0 : bw.pos;
 }
@@ -317,70 +235,54 @@ static void put_u32(uint8_t *out, uint32_t value)
     put_u16(out + 2, value >> 16);
 }
 
-uint32_t logz_put_stream_header(const logz_work_t *w, uint8_t *out, uint32_t log_size,
-                                uint32_t start_offset, uint16_t list_entry, uint16_t file_number)
+uint32_t logz_encode_block(logz_work_t *w, const uint8_t *in, uint32_t n, uint8_t *out)
 {
-    uint32_t pos = LOGZ_STREAM_HEADER_SIZE;
-    uint16_t types = 0;
-    uint16_t id;
-
-    for (id = 0; id < 256; id++) {
-        if (w->len[id] > 3) {
-            out[pos++] = (uint8_t)id;
-            out[pos++] = w->len[id];
-            types++;
-        }
+    // A compressed piece is only worth sending when shorter than a stored one
+    const uint32_t len = deflate_fixed(w, in, n, out, n + 4);
+    if (len) {
+        return len;
     }
 
-    out[0] = 'A';
-    out[1] = 'L';
-    out[2] = 'Z';
-    out[3] = '1';
-    out[4] = LOGZ_VERSION;
-    out[5] = 0;
-    put_u16(out + 6, pos);
-    put_u32(out + 8, log_size);
-    put_u32(out + 12, start_offset);
-    put_u32(out + 16, LOGZ_BLOCK_SIZE);
-    put_u16(out + 20, list_entry);
-    put_u16(out + 22, file_number);
-    put_u16(out + 24, types);
+    // Stored block, not the final one: BFINAL = 0 and BTYPE = 00 in the
+    // first three bits, the rest of the byte zero, LEN, NLEN, the bytes
+    out[0] = 0;
+    put_u16(out + 1, n);
+    put_u16(out + 3, ~n & 0xFFFFu);
+    memcpy(out + 5, in, n);
+    return n + 5;
+}
 
+uint32_t logz_put_gzip_header(uint8_t *out, const char *name)
+{
+    const uint32_t name_len = name != NULL ? (uint32_t)strlen(name) : 0;
+    uint32_t pos = 10;
+
+    out[0] = 0x1F;
+    out[1] = 0x8B;
+    // compression method DEFLATE
+    out[2] = 8;
+    // flags: FNAME when there is a name
+    out[3] = 0;
+    // modification time unknown
+    put_u32(out + 4, 0);
+    // extra flags, operating system unknown
+    out[8] = 0;
+    out[9] = 255;
+
+    if (name_len > 0 && name_len <= LOGZ_GZIP_NAME_MAX) {
+        out[3] = 0x08;
+        memcpy(out + pos, name, name_len + 1);
+        pos += name_len + 1;
+    }
     return pos;
 }
 
-uint32_t logz_encode_block(logz_work_t *w, uint8_t *raw, uint32_t n, uint8_t *scratch, uint32_t crc)
+void logz_put_gzip_trailer(uint8_t *out, uint32_t crc, uint32_t size)
 {
-    uint8_t flags = LOGZ_FLAG_FILTERED;
-    uint32_t payload;
-
-    logz_filter(w, raw, n, scratch);
-
-    // Only worth sending compressed when it is smaller than the block itself
-    payload = n > 1 ? logz_deflate(w, scratch, n, raw + LOGZ_BLOCK_HEADER_SIZE, n - 1) : 0;
-    if (payload) {
-        flags |= LOGZ_FLAG_DEFLATED;
-    } else {
-        memcpy(raw + LOGZ_BLOCK_HEADER_SIZE, scratch, n);
-        payload = n;
-    }
-
-    raw[0] = LOGZ_BLOCK_MARKER;
-    raw[1] = flags;
-    put_u16(raw + 2, n - 1);
-    put_u16(raw + 4, payload - 1);
-    put_u16(raw + 6, 0);
-    put_u32(raw + 8, crc);
-
-    return LOGZ_BLOCK_HEADER_SIZE + payload;
-}
-
-void logz_put_trailer(uint8_t *out, uint32_t raw_bytes, uint32_t crc, uint32_t compress_usec)
-{
-    out[0] = LOGZ_TRAILER_MARKER;
-    out[1] = 0;
-    put_u16(out + 2, 0);
-    put_u32(out + 4, raw_bytes);
-    put_u32(out + 8, crc);
-    put_u32(out + 12, compress_usec);
+    // Empty final block with the fixed codes: BFINAL = 1, BTYPE = 01, end
+    // of block (seven zero bits), padded to a byte
+    out[0] = 0x03;
+    out[1] = 0x00;
+    put_u32(out + 2, crc);
+    put_u32(out + 6, size);
 }

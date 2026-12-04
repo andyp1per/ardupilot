@@ -14,13 +14,17 @@
  */
 /*
   Compressed log download: the logs on the SD card as read-only virtual
-  files that hold a compressed stream of the log, for download over MAVFTP.
+  files that each hold a gzip file (RFC 1952) of a log, for download over
+  MAVFTP. Any gzip reader unpacks them.
 
-    @LOGZ/<n>            log number n (as in LOG_ENTRY) from its start
-    @LOGZ/<n>.<offset>   the same log from the given byte offset, to resume
-    @LOGZ/version        "ALZ1\n": says that this file system exists (a
-                         reader cannot tell a missing log from a firmware
-                         without @LOGZ otherwise); needs no memory
+    @LOGZ/<n>            log number n (as in LOG_ENTRY) from its start; the
+                         gzip header carries the name of the log file
+    @LOGZ/<n>.<offset>   the same log from the given byte offset, to resume;
+                         no file name, as it unpacks to part of the log
+    @LOGZ/version        "GZ1\n": says that this file system exists and that
+                         its files are gzip (a reader cannot tell a missing
+                         log from a firmware without @LOGZ otherwise); needs
+                         no memory
 
   The stream is made while it is read, block by block (logz_codec.h); nothing
   is written to the SD card. Only one stream can be open at a time, only
@@ -31,9 +35,11 @@
   sends a request (GCS_FTP.cpp), so it never stands in the way of another
   MAVFTP user.
 
-  stat() and the size in the reply to an open give the number of bytes of the
-  log that the stream covers, not the length of the stream: that is only
-  known once it has been made. A reader reads until the end of file.
+  stat() and the size in the reply to an open give the most the stream can
+  be: the bytes of the log it covers, plus the gzip overhead should none of
+  them compress. Its real length is only known once it has been made, and a
+  reader reads until the end of file. The size must never be less than the
+  stream: Mission Planner's MAVFTP client drops every packet beyond it.
 
   Compiled only for boards whose hwdef sets AP_FILESYSTEM_LOGZ_ENABLED; they
   need to log to files on an SD card and have a file system to read from.

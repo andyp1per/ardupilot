@@ -49,8 +49,8 @@
 #define AP_FILESYSTEM_FILE_READING_ENABLED (AP_FILESYSTEM_FILE_WRITING_ENABLED || AP_FILESYSTEM_ROMFS_ENABLED || AP_FILESYSTEM_SYS_ENABLED || AP_FILESYSTEM_PARAM_ENABLED)
 #endif
 
-// compressed log download over MAVFTP (@LOGZ), read only by Aerora's
-// ground software; off unless a board's hwdef turns it on
+// compressed log download over MAVFTP (@LOGZ), the logs as gzip files;
+// off unless a board's hwdef turns it on
 #ifndef AP_FILESYSTEM_LOGZ_ENABLED
 #define AP_FILESYSTEM_LOGZ_ENABLED 0
 #endif

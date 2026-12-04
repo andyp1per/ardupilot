@@ -15,12 +15,13 @@
 /*
   Compressed log download; see AP_Filesystem_LogZ.h and logz_codec.h.
 
-  The stream is a header, one encoded block per LOGZ_BLOCK_SIZE bytes of the
-  log and a trailer. The reader (MAVFTP) mostly reads it front to back, but
-  it also seeks back to fetch packets that were lost on the way. Every block
-  is encoded on its own and the encoding is deterministic, so a block that is
-  asked for again is simply made again from the same bytes of the log; only
-  the place of every block in the stream is remembered (4 bytes per block).
+  The stream is a gzip header, one piece of DEFLATE stream per
+  LOGZ_BLOCK_SIZE bytes of the log and the gzip trailer. The reader (MAVFTP)
+  mostly reads it front to back, but it also seeks back to fetch packets that
+  were lost on the way. Every piece is encoded on its own and the encoding is
+  deterministic, so a piece that is asked for again is simply made again from
+  the same bytes of the log; only the place of every piece in the stream is
+  remembered (4 bytes per block).
  */
 
 #include "AP_Filesystem_LogZ.h"
@@ -40,18 +41,15 @@
 
 extern const AP_HAL::HAL& hal;
 
-// number of blocks at the start of the log that are searched for FMT
-// messages (the lengths of the message types)
-#define LOGZ_FORMAT_SCAN_BLOCKS 4
-
 // The place of every block in the stream takes four bytes: logs of more
 // blocks than this (256 MB) are not offered, the reader takes the normal
 // log download for them
 #define LOGZ_MAX_BLOCKS 8192U
 
-// name and content of the file that says "this file system exists"
+// name and content of the file that says "this file system exists, and its
+// streams are gzip files"
 #define LOGZ_VERSION_NAME "version"
-static const char logz_version_text[] = "ALZ1\n";
+static const char logz_version_text[] = "GZ1\n";
 #define LOGZ_VERSION_SIZE (sizeof(logz_version_text) - 1)
 
 struct AP_Filesystem_LogZ::Stream {
@@ -71,23 +69,23 @@ struct AP_Filesystem_LogZ::Stream {
     // offset in the stream of every block, and of the trailer at [num_blocks]
     uint32_t *place;
 
-    // the block in raw[], num_blocks when none
+    // the block whose piece is in piece[], num_blocks when none
     uint32_t current;
     uint32_t current_len;
 
-    // totals over the blocks made for the first time, for the trailer
+    // number and CRC-32 of the raw bytes of the blocks made so far, for the
+    // gzip trailer
     uint32_t raw_bytes;
     uint32_t crc;
-    uint32_t compress_usec;
 
     uint32_t header_len;
-    uint8_t header[LOGZ_STREAM_HEADER_MAX];
-    uint8_t trailer[LOGZ_TRAILER_SIZE];
-    // the block being read from the card and then encoded in place
-    // (LOGZ_BLOCK_WIRE_MAX bytes) and the filtered block (LOGZ_BLOCK_SIZE
-    // bytes): separate allocations so no single large piece of heap is needed
+    uint8_t header[LOGZ_GZIP_HEADER_MAX];
+    uint8_t trailer[LOGZ_GZIP_TRAILER_SIZE];
+    // the block read from the card (LOGZ_BLOCK_SIZE bytes) and its piece
+    // of the stream (LOGZ_PIECE_MAX bytes): separate allocations so no
+    // single large piece of heap is needed
     uint8_t *raw;
-    uint8_t *scratch;
+    uint8_t *piece;
     logz_work_t work;
 };
 
@@ -103,9 +101,9 @@ void AP_Filesystem_LogZ::free_stream(Stream *s)
         AP::FS().close(s->fd);
     }
     if (s->raw != nullptr) {
-        hal.util->free_type(s->raw, LOGZ_BLOCK_WIRE_MAX, LOGZ_RAW_MEM_TYPE);
+        hal.util->free_type(s->raw, LOGZ_BLOCK_SIZE, LOGZ_RAW_MEM_TYPE);
     }
-    free(s->scratch);
+    free(s->piece);
     free(s->place);
     free(s);
 }
@@ -190,9 +188,12 @@ int AP_Filesystem_LogZ::stat(const char *name, struct stat *stbuf)
     if (AP::FS().stat(path, stbuf) != 0) {
         return -1;
     }
-    // The size of the stream is only known once it has been made. Report
-    // what is left of the log: the reader goes on until the end of file.
-    stbuf->st_size = (uint32_t)stbuf->st_size > start_offset ? stbuf->st_size - start_offset : 0;
+    // The length of the stream is only known once it has been made. Report
+    // the most it can be: the rest of the log stored, with the gzip header
+    // and trailer. The reader goes on until the end of file.
+    const uint32_t rest = (uint32_t)stbuf->st_size > start_offset ? stbuf->st_size - start_offset : 0;
+    const uint32_t blocks = (rest + LOGZ_BLOCK_SIZE - 1) / LOGZ_BLOCK_SIZE;
+    stbuf->st_size = rest + blocks * (LOGZ_PIECE_MAX - LOGZ_BLOCK_SIZE) + LOGZ_GZIP_HEADER_MAX + LOGZ_GZIP_TRAILER_SIZE;
     return 0;
 }
 
@@ -268,9 +269,9 @@ int AP_Filesystem_LogZ::open(const char *fname, int flags, bool allow_absolute_p
     s->fd = -1;
     s->num_blocks = (log_size - start_offset + LOGZ_BLOCK_SIZE - 1) / LOGZ_BLOCK_SIZE;
     s->place = (uint32_t *)calloc(s->num_blocks + 1, sizeof(uint32_t));
-    s->scratch = (uint8_t *)malloc(LOGZ_BLOCK_SIZE);
-    s->raw = (uint8_t *)hal.util->malloc_type(LOGZ_BLOCK_WIRE_MAX, LOGZ_RAW_MEM_TYPE);
-    if (s->place == nullptr || s->scratch == nullptr || s->raw == nullptr) {
+    s->piece = (uint8_t *)malloc(LOGZ_PIECE_MAX);
+    s->raw = (uint8_t *)hal.util->malloc_type(LOGZ_BLOCK_SIZE, LOGZ_RAW_MEM_TYPE);
+    if (s->place == nullptr || s->piece == nullptr || s->raw == nullptr) {
         free_stream(s);
         errno = ENOMEM;
         return -1;
@@ -286,25 +287,17 @@ int AP_Filesystem_LogZ::open(const char *fname, int flags, bool allow_absolute_p
     s->start_offset = start_offset;
     s->current = s->num_blocks;
 
-    // The lengths of the message types are in the FMT messages at the start
-    // of the log, whatever the offset of this stream
     logz_init(&s->work);
-    for (uint8_t i = 0; i < LOGZ_FORMAT_SCAN_BLOCKS; i++) {
-        const uint32_t offset = i * LOGZ_BLOCK_SIZE;
-        if (offset >= log_size) {
-            break;
-        }
-        const uint32_t count = MIN(LOGZ_BLOCK_SIZE, log_size - offset);
-        if (!read_at(s->fd, offset, s->raw, count)) {
-            break;
-        }
-        logz_scan_formats(&s->work, s->raw, count);
-    }
 
-    s->header_len = logz_put_stream_header(&s->work, s->header, log_size, start_offset, list_entry, file_number);
+    // The gzip header names the log file, so that gunzip -N or an archive
+    // program unpacks it under the name it has on the card. A stream that
+    // starts later in the log holds only part of that file: no name.
+    char name[LOGZ_GZIP_NAME_MAX + 1];
+    hal.util->snprintf(name, sizeof(name), "%08u.BIN", (unsigned)file_number);
+    s->header_len = logz_put_gzip_header(s->header, start_offset == 0 ? name : nullptr);
     s->place[0] = s->header_len;
     if (s->num_blocks == 0) {
-        logz_put_trailer(s->trailer, 0, 0, 0);
+        logz_put_gzip_trailer(s->trailer, 0, 0);
     }
 
     stream = s;
@@ -347,23 +340,16 @@ bool AP_Filesystem_LogZ::load_block(uint32_t block)
         return false;
     }
 
-    const uint32_t block_crc = crc32_zlib(0, s.raw, count);
-    const bool first_time = block == s.generated;
-    if (first_time) {
-        s.crc = crc32_zlib(s.crc, s.raw, count);
-        s.raw_bytes += count;
-    }
-
-    const uint32_t started_usec = AP_HAL::micros();
-    s.current_len = logz_encode_block(&s.work, s.raw, count, s.scratch, block_crc);
+    s.current_len = logz_encode_block(&s.work, s.raw, count, s.piece);
     s.current = block;
 
-    if (first_time) {
-        s.compress_usec += AP_HAL::micros() - started_usec;
+    if (block == s.generated) {
+        s.crc = crc32_zlib(s.crc, s.raw, count);
+        s.raw_bytes += count;
         s.place[block + 1] = s.place[block] + s.current_len;
         s.generated++;
         if (s.generated == s.num_blocks) {
-            logz_put_trailer(s.trailer, s.raw_bytes, s.crc, s.compress_usec);
+            logz_put_gzip_trailer(s.trailer, s.crc, s.raw_bytes);
         }
     }
     return true;
@@ -401,12 +387,12 @@ int32_t AP_Filesystem_LogZ::read(int fd, void *buf, uint32_t count)
             available = s.header_len - s.pos;
         } else if (s.generated == s.num_blocks && s.pos >= s.place[s.num_blocks]) {
             const uint32_t ofs = s.pos - s.place[s.num_blocks];
-            if (ofs >= LOGZ_TRAILER_SIZE) {
+            if (ofs >= LOGZ_GZIP_TRAILER_SIZE) {
                 // end of the stream
                 break;
             }
             src = &s.trailer[ofs];
-            available = LOGZ_TRAILER_SIZE - ofs;
+            available = LOGZ_GZIP_TRAILER_SIZE - ofs;
         } else {
             if (s.current >= s.num_blocks ||
                 s.pos < s.place[s.current] ||
@@ -432,7 +418,7 @@ int32_t AP_Filesystem_LogZ::read(int fd, void *buf, uint32_t count)
                 }
             }
             const uint32_t ofs = s.pos - s.place[s.current];
-            src = &s.raw[ofs];
+            src = &s.piece[ofs];
             available = s.current_len - ofs;
         }
 
@@ -480,7 +466,7 @@ int32_t AP_Filesystem_LogZ::lseek(int fd, int32_t offset, int whence)
     // of that part (the place of the next new block)
     uint32_t end = s.place[s.generated];
     if (s.generated == s.num_blocks) {
-        end += LOGZ_TRAILER_SIZE;
+        end += LOGZ_GZIP_TRAILER_SIZE;
     }
     if (offset < 0 || (uint32_t)offset > end) {
         errno = EINVAL;
