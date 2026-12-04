@@ -3,7 +3,8 @@
 Thomas Blommaert (Aerora) sent the patches below on 2 December 2026 for
 review. We reviewed them on 3 December and test-applied them to this
 branch on 4 December. The GPS rollover pair went onto beta on 4 December
-as `1527f822e9` and `d1702ee6a4`, and @LOGZ as `78fe9f737a`;
+as `1527f822e9` and `d1702ee6a4`, and @LOGZ as `78fe9f737a`.
+On 4 December @LOGZ became gzip files (`1f132568f3`, `1047e27158`).
 SHOW_LINK_LED is still to take.
 
 State when written: `lightdynamix-4.6-beta` at `00a72f845b`, the same
@@ -108,12 +109,41 @@ Changed on beta after the pick, for Thomas to know:
 SITL after these changes: `@LOGZ/1` decoded to the SD card file byte for
 byte again.
 
+The format changed on 4 December: every @LOGZ file is now a gzip file
+(RFC 1952) that any gzip reader unpacks, so Mission Planner and pymavlink
+need no reader of their own (`1f132568f3`, `1047e27158`):
+
+- The columnar filter is gone, since a gzip reader cannot undo it. Each
+  32 KB block is still encoded on its own, now as a non-final DEFLATE
+  block with its own Huffman codes (or fixed, or stored, whichever is
+  shortest), ended on a byte boundary by an empty stored block.
+- On ten fleet logs this costs 12-35% more bytes than ALZ1: 0.40-0.58 of
+  the log against 0.34-0.49. The bench log on the pixelmb went from 0.332
+  to 0.333.
+- `@LOGZ/version` reads `GZ1`, so a reader that checks for `ALZ1` falls
+  back to the normal download. The gzip header names the log file
+  (`00000017.BIN`) when the stream starts at the beginning of the log.
+- The size in the reply to an open is now the most the stream can be
+  (the log stored, plus the gzip framing). Mission Planner's MAVFTP
+  client drops packets beyond the size it was given, so the size must
+  not be smaller than the stream, which it could be for a log that does
+  not compress.
+- On the pixelmb, `@LOGZ/1` over USB was byte for byte what the codec
+  makes on a PC, and Python's gzip, gzip, .NET Framework's GZipStream
+  and 7-Zip unpack that. Over USB it took 3.9 s to the end of the stream
+  against 3.3 s for ALZ1, the two LZ77 passes per block; over the 2 Mbaud
+  WiFi link the line, not the CPU, sets the pace.
+- Flash on the pixelmb, against a build with @LOGZ off: 5.4 KB for gzip
+  with per-block codes (28.1 KB left), 4.2 KB for ALZ1 at `7f08ec9223`,
+  3.5 KB for gzip with fixed codes only.
+
 Points to raise with Thomas:
 
-- Only Aerora's reader understands the format, so it stays a fork feature
-  and does not go upstream.
-- Opening a stream reports the raw log size, not the compressed one, so a
-  generic MAVFTP client expects more bytes than come (pymavlink warns and
+- The streams are now gzip: does Aerora's reader still need ALZ1? If so,
+  it reads `GZ1` from `@LOGZ/version` and falls back; it could unpack the
+  gzip instead. As a standard format, @LOGZ could now go upstream.
+- Opening a stream reports more than the stream's length, so a generic
+  MAVFTP client expects more bytes than come (pymavlink warns and
   finishes). `@LOGZ` cannot be listed; logs are asked for by number.
 
 ### Link test lights, SHOW_LINK_LED (eb30f596fc)
