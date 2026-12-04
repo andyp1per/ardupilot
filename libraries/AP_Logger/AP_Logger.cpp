@@ -193,7 +193,7 @@ const AP_Param::GroupInfo AP_Logger::var_info[] = {
 #if AP_FILESYSTEM_LOGZ_ENABLED
     // @Param: _ZFTP
     // @DisplayName: Compressed log download over MAVFTP
-    // @Description: Offers every log on the SD card as a compressed stream in the virtual MAVFTP directory @LOGZ (file name: the log number of LOG_ENTRY, optionally followed by a dot and the offset to start from), for ground stations that know the format. Only readable while disarmed. Nothing is written to the SD card and the normal log download is unchanged. 0 removes the directory.
+    // @Description: Offers every log on the SD card as a gzip file, typically half the size of the log or less, in the virtual MAVFTP directory @LOGZ (file name: the log number of LOG_ENTRY, optionally followed by a dot and the offset to start from). Only readable while disarmed. Nothing is written to the SD card and the normal log download is unchanged. 0 removes the directory.
     // @Values: 0:Disabled,1:Enabled
     // @User: Advanced
     //
