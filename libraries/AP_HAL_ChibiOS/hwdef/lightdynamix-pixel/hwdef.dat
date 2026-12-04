@@ -5,3 +5,6 @@ include ../MatekH743-bdshot/hwdef.dat
 APJ_BOARD_ID AP_HW_Dynamix_PIXEL
 
 define AP_COPTER_ADVANCED_FAILSAFE_ENABLED 1
+
+# compressed log download over MAVFTP (@LOGZ) for Aerora's ground software
+define AP_FILESYSTEM_LOGZ_ENABLED 1
