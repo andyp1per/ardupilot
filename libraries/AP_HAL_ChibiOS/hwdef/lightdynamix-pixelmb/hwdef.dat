@@ -2,6 +2,9 @@
 
 include ../lightdynamix-motherboard/hwdef.dat
 
+undef CHIBIOS_SHORT_BOARD_NAME
+define CHIBIOS_SHORT_BOARD_NAME "Pixel"
+
 undef PA2 PA3 PD12 PD13
 
 APJ_BOARD_ID AP_HW_Dynamix_PIXELMB
