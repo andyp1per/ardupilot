@@ -4,15 +4,17 @@
    The download is a gzip file (RFC 1952) of the log, so any gzip reader
    unpacks it. Its DEFLATE stream (RFC 1951) holds one piece per block of
    the log (at most LOGZ_BLOCK_SIZE bytes), and every piece is encoded on
-   its own: LZ77 with matches inside the block only, then a block with the
-   fixed Huffman codes, or a stored block when that is shorter. No piece is
-   the final block, and each ends with an empty stored block so that it ends
-   on a byte boundary (what zlib calls a sync flush). The gzip trailer
-   starts with an empty final block. A piece therefore depends only on its
-   block of the log, and the same block always gives the same bytes.
+   its own. LZ77 runs over the block twice, with matches inside the block
+   only: the first pass counts the symbols, from which the block gets its
+   own Huffman codes, and the second writes them. When the fixed codes or a
+   stored block come out shorter, the piece is sent that way instead. No
+   piece is the final block, and each ends with an empty stored block so
+   that it ends on a byte boundary (what zlib calls a sync flush). The gzip
+   trailer starts with an empty final block. A piece therefore depends only
+   on its block of the log, and the same block always gives the same bytes.
 
    No allocation, no library calls but memset, memcpy and strlen; all working
-   memory is in logz_work_t (about 9 KB).
+   memory is in logz_work_t (about 12 KB).
  */
 #pragma once
 
@@ -36,15 +38,45 @@ extern "C" {
 // gzip trailer: the empty final block (2 bytes), CRC-32 and length
 #define LOGZ_GZIP_TRAILER_SIZE 10u
 
+// sizes of the alphabets of DEFLATE: literals and lengths (286 and 287 are
+// never used but have fixed codes), distances, code lengths
+#define LOGZ_LITLEN_CODES 288u
+#define LOGZ_DIST_CODES 30u
+#define LOGZ_CODELEN_CODES 19u
+
 typedef struct {
-    // bit-reversed fixed Huffman codes of the literals
-    uint16_t literal_code[256];
     // most recent position (plus one) per hash of three bytes
     uint16_t hash[1u << LOGZ_HASH_BITS];
+    // how often each symbol occurs in the block, per alphabet
+    uint16_t ll_freq[LOGZ_LITLEN_CODES];
+    uint16_t d_freq[LOGZ_DIST_CODES];
+    uint16_t cl_freq[LOGZ_CODELEN_CODES];
+    // total of the extra bits after the length and distance codes
+    uint32_t extra_bits;
+    // code length and bit-reversed code of every symbol in the block
+    uint8_t ll_len[LOGZ_LITLEN_CODES];
+    uint8_t d_len[LOGZ_DIST_CODES];
+    uint8_t cl_len[LOGZ_CODELEN_CODES];
+    uint16_t ll_code[LOGZ_LITLEN_CODES];
+    uint16_t d_code[LOGZ_DIST_CODES];
+    uint16_t cl_code[LOGZ_CODELEN_CODES];
+    // dynamic block header: numbers of codes sent per alphabet, and the
+    // code lengths run-length coded (symbol of the code length alphabet and
+    // the value of its extra bits)
+    uint16_t hlit;
+    uint16_t hdist;
+    uint16_t hclen;
+    uint16_t rle_count;
+    uint8_t rle_sym[LOGZ_LITLEN_CODES + LOGZ_DIST_CODES];
+    uint8_t rle_extra[LOGZ_LITLEN_CODES + LOGZ_DIST_CODES];
+    // building a code: the symbols that occur by frequency, and their
+    // weights, then code lengths
+    uint16_t sort_sym[LOGZ_LITLEN_CODES];
+    uint32_t sort_weight[LOGZ_LITLEN_CODES];
 } logz_work_t;
 
-// Prepares w; once, before the first block.
-void logz_init(logz_work_t *w);
+// Nothing in logz_work_t is carried from one block to the next: it needs no
+// setting up, and blocks can be encoded in any order.
 
 // Encodes in[0..n), 0 < n <= LOGZ_BLOCK_SIZE, as one piece of the DEFLATE
 // stream into out, which must have room for LOGZ_PIECE_MAX bytes and must

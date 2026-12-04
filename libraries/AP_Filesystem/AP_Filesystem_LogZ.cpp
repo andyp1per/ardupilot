@@ -287,8 +287,6 @@ int AP_Filesystem_LogZ::open(const char *fname, int flags, bool allow_absolute_p
     s->start_offset = start_offset;
     s->current = s->num_blocks;
 
-    logz_init(&s->work);
-
     // The gzip header names the log file, so that gunzip -N or an archive
     // program unpacks it under the name it has on the card. A stream that
     // starts later in the log holds only part of that file: no name.
