@@ -144,7 +144,10 @@ Points to raise with Thomas:
   gzip instead. As a standard format, @LOGZ could now go upstream.
 - Opening a stream reports more than the stream's length, so a generic
   MAVFTP client expects more bytes than come (pymavlink warns and
-  finishes). `@LOGZ` cannot be listed; logs are asked for by number.
+  finishes).
+- `@LOGZ` is now listed (`2d1f9149a3`): every log as `<n>.gz`, so Mission
+  Planner's MAVFTP browser can download it with a click, and 7-Zip unpacks
+  it under its name on the card. `<n>` alone still opens it.
 
 ### Link test lights, SHOW_LINK_LED (eb30f596fc)
 
