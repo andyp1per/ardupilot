@@ -17,8 +17,9 @@
   files that each hold a gzip file (RFC 1952) of a log, for download over
   MAVFTP. Any gzip reader unpacks them.
 
-    @LOGZ/<n>            log number n (as in LOG_ENTRY) from its start; the
+    @LOGZ/<n>.gz         log number n (as in LOG_ENTRY) from its start; the
                          gzip header carries the name of the log file
+    @LOGZ/<n>            the same
     @LOGZ/<n>.<offset>   the same log from the given byte offset, to resume;
                          no file name, as it unpacks to part of the log
     @LOGZ/version        "GZ1\n": says that this file system exists and that
@@ -34,6 +35,11 @@
   reader has been silent for ten seconds and when any other client or session
   sends a request (GCS_FTP.cpp), so it never stands in the way of another
   MAVFTP user.
+
+  Listing @LOGZ gives every log as <n>.gz, so that the file browser of a
+  ground station can download it. A listing reads nothing but the log list
+  and, for the sizes, a stat() per log. Neither the listing nor @LOGZ in the
+  root directory is there while armed.
 
   stat() and the size in the reply to an open give the most the stream can
   be: the bytes of the log it covers, plus the gzip overhead should none of
@@ -69,6 +75,9 @@ public:
     int32_t read(int fd, void *buf, uint32_t count) override;
     int32_t lseek(int fd, int32_t offset, int whence) override;
     int stat(const char *pathname, struct stat *stbuf) override;
+    void *opendir(const char *pathname) override;
+    struct dirent *readdir(void *dirp) override;
+    int closedir(void *dirp) override;
 
     // true when fd is the open stream of a log (not the version file)
     bool is_stream(int fd);
@@ -91,7 +100,10 @@ private:
     // open, read and close them from different threads
     HAL_Semaphore sem;
 
-    // parses "<n>" or "<n>.<offset>"
+    // a listing of @LOGZ
+    struct DirReader;
+
+    // parses "<n>", "<n>.gz" or "<n>.<offset>"
     static bool parse_name(const char *fname, uint16_t &list_entry, uint32_t &start_offset);
 
     // loads and encodes block number block; true on success

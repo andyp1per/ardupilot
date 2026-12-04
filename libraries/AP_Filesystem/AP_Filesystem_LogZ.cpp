@@ -89,6 +89,13 @@ struct AP_Filesystem_LogZ::Stream {
     logz_work_t work;
 };
 
+struct AP_Filesystem_LogZ::DirReader {
+    // log number of the next entry
+    uint32_t next_entry;
+    // the entry readdir() returned last
+    struct dirent de;
+};
+
 // the block buffer is read into from the SD card
 #define LOGZ_RAW_MEM_TYPE AP_HAL::Util::MEM_DMA_SAFE
 
@@ -144,6 +151,10 @@ bool AP_Filesystem_LogZ::parse_name(const char *fname, uint16_t &list_entry, uin
     }
     list_entry = number;
     start_offset = 0;
+    if (strcmp(end, ".gz") == 0) {
+        // the name a listing of @LOGZ gives
+        return true;
+    }
     if (*end == '.') {
         const char *offset = end + 1;
         if (offset[0] < '0' || offset[0] > '9') {
@@ -317,6 +328,63 @@ int AP_Filesystem_LogZ::close(int fd)
     Stream *s = stream;
     stream = nullptr;
     free_stream(s);
+    return 0;
+}
+
+void *AP_Filesystem_LogZ::opendir(const char *pathname)
+{
+    if (strlen(pathname) > 0) {
+        // no sub directories
+        errno = ENOENT;
+        return nullptr;
+    }
+    if (!AP::logger().compressed_download_enabled()) {
+        errno = ENOENT;
+        return nullptr;
+    }
+    if (hal.util->get_soft_armed()) {
+        // nothing of the SD card is looked at while armed
+        errno = EBUSY;
+        return nullptr;
+    }
+    DirReader *d = NEW_NOTHROW DirReader;
+    if (d == nullptr) {
+        errno = ENOMEM;
+        return nullptr;
+    }
+    d->next_entry = 1;
+    return d;
+}
+
+struct dirent *AP_Filesystem_LogZ::readdir(void *dirp)
+{
+    DirReader *d = (DirReader *)dirp;
+    char path[48];
+    uint16_t file_number;
+    bool being_written;
+
+    // One entry per log as numbered in LOG_ENTRY; the lookup fails past the
+    // last one. The listing stats every entry for its size and leaves out a
+    // log whose file is missing.
+    if (hal.util->get_soft_armed() || d->next_entry > UINT16_MAX ||
+        !AP::logger().compressed_download_file(d->next_entry, path, sizeof(path), file_number, being_written)) {
+        return nullptr;
+    }
+    hal.util->snprintf(d->de.d_name, sizeof(d->de.d_name), "%u.gz", (unsigned)d->next_entry);
+#if AP_FILESYSTEM_HAVE_DIRENT_DTYPE
+    d->de.d_type = DT_REG;
+#endif
+    d->next_entry++;
+    return &d->de;
+}
+
+int AP_Filesystem_LogZ::closedir(void *dirp)
+{
+    if (dirp == nullptr) {
+        errno = EINVAL;
+        return -1;
+    }
+    delete (DirReader *)dirp;
     return 0;
 }
 
