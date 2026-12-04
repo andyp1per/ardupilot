@@ -810,6 +810,10 @@ void AP_Logger::StopLogging()
 #if AP_FILESYSTEM_LOGZ_ENABLED
 bool AP_Logger::compressed_download_file(uint16_t list_entry, char *path, uint8_t path_len, uint16_t &file_number, bool &being_written)
 {
+    // called from the MAVFTP thread: hold the lock the log download over
+    // LOG_REQUEST_LIST / LOG_REQUEST_DATA holds around the same lookups
+    WITH_SEMAPHORE(_log_send_sem);
+
     if (_next_backend == 0 || !compressed_download_enabled()) {
         return false;
     }
