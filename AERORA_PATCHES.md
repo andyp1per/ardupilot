@@ -2,8 +2,9 @@
 
 Thomas Blommaert (Aerora) sent the patches below on 2 December 2026 for
 review. We reviewed them on 3 December and test-applied them to this
-branch on 4 December. As of 2026-12-04 none of them is on any of our
-branches.
+branch on 4 December. The GPS rollover pair went onto beta on 4 December
+as `1527f822e9` and `d1702ee6a4`; @LOGZ and SHOW_LINK_LED are still to
+take.
 
 State when written: `lightdynamix-4.6-beta` at `00a72f845b`, the same
 commit as `lightdynamix-4.6-pos-tune`.
@@ -11,7 +12,7 @@ commit as `lightdynamix-4.6-pos-tune`.
 ## Where the material is
 
 The package is not in any git remote. On the WSL machine it is at
-`/mnt/c/support/lightdynamix/FastLog/lightdynamix-fc-patches-2026-12-02`:
+`/mnt/d/support/lightdynamix/FastLog/lightdynamix-fc-patches-2026-12-02`:
 
 - `README.md`: Thomas's overview, with a table of the patches.
 - `PATCHES-dossier.md`: the full dossier. Its sections P0-P13 and A1-A9
@@ -67,6 +68,12 @@ When a guard refuses, the driver behaves as it did before the backport.
 The guards have been tested in SITL only, never on a real rollover. One
 case stays open on every build: no fix from just before the rollover until
 the first week message after it.
+
+On beta, SITL started 60 s before week 2448 logs the GPS week stepping
+once, from 2447 to 2448 at time of week 0. With the backport alone
+(`1527f822e9`) it logs 2449 for one 200 ms update first: SITL's receiver
+sends NAV-SOL before NAV-PVT, the case guard 1 closes. Never flash a build
+of `1527f822e9` on its own.
 
 ### Compressed log download, @LOGZ (95d6f65221)
 
@@ -177,8 +184,8 @@ at 60 worth keeping. Ask Skybrush to leave 63 free in their table.
 
 ## Next steps
 
-1. Cherry-pick the rollover pair and @LOGZ, then build pixel, pixelmb and
-   pro.
+1. Cherry-pick @LOGZ, then build pixel, pixelmb and pro. The rollover pair
+   is on beta and builds for pixelmb, Pyro and Pro.
 2. Cherry-pick SHOW_LINK_LED, resolve it as described above, and settle
    the pixel-grid precedence and clearing at authorization.
 3. Fix NAV-STATUS and drop the MatekH743-bdshot defaults rewrite. The Pyro
