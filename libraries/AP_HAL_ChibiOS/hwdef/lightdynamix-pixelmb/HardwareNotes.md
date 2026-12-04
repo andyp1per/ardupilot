@@ -95,7 +95,10 @@ written disarmed, the PC 1 m from the module:
   motherboard routes RTS/CTS to the WiFi connector is still to be checked.
 - The compressed download (@LOGZ) sends a gzip file of the log over MAVFTP:
   0.33 of the bench log, 0.40-0.58 of fleet flight logs. It is not held to
-  one packet per call, so it runs at the rate of the link.
+  one packet per call, so it runs at the rate of the link. Without any
+  ground station change: `python -m pymavlink.mavftp --device COM35 get
+  @LOGZ/1.gz`, or download `@LOGZ/1.gz` in a MAVFTP file browser, then
+  unpack it with 7-Zip or gunzip.
 
 ## Moving a Pixel from the Pyro target
 
