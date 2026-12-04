@@ -35,8 +35,8 @@
   log that the stream covers, not the length of the stream: that is only
   known once it has been made. A reader reads until the end of file.
 
-  Compiled for every board of this fork that logs to files on an SD card and
-  has a file system to read from (not AP_Periph, not the bootloader).
+  Compiled only for boards whose hwdef sets AP_FILESYSTEM_LOGZ_ENABLED; they
+  need to log to files on an SD card and have a file system to read from.
  */
 #pragma once
 
@@ -45,12 +45,8 @@
 #include "AP_Filesystem_config.h"
 #include <AP_Logger/AP_Logger_config.h>
 
-#ifndef AP_FILESYSTEM_LOGZ_ENABLED
-#if defined(HAL_BUILD_AP_PERIPH) || defined(HAL_BOOTLOADER_BUILD)
-#define AP_FILESYSTEM_LOGZ_ENABLED 0
-#else
-#define AP_FILESYSTEM_LOGZ_ENABLED (AP_FILESYSTEM_FILE_READING_ENABLED && HAL_LOGGING_FILESYSTEM_ENABLED)
-#endif
+#if AP_FILESYSTEM_LOGZ_ENABLED && !(AP_FILESYSTEM_FILE_READING_ENABLED && HAL_LOGGING_FILESYSTEM_ENABLED)
+#error "AP_FILESYSTEM_LOGZ_ENABLED needs file reading and logging to files"
 #endif
 
 #define AP_FILESYSTEM_LOGZ_PREFIX "@LOGZ"
