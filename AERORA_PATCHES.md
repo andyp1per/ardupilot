@@ -151,11 +151,13 @@ Open points:
   is present. With GPS_AUTO_CONFIG 1 the driver keeps switching it back.
   Pro log2 has only 52 UBX3 records in about 9 minutes. Fix: base both
   decisions on the LogRTCMData option bit.
-- `lightdynamix-motherboard/defaults.parm:80-84` (Pyro) sets
+- `lightdynamix-motherboard/defaults.parm:80-84` (Pyro) set
   GPS_GNSS_MODE, GPS_RATE_MS, GPS_RATE_MS2 and GPS_TYPE. 4.6 renamed these
   to GPS1_GNSS_MODE, GPS1_RATE_MS, GPS2_RATE_MS and GPS1_TYPE, and
-  `convert_parameters` migrates only stored values. These lines do nothing,
-  and GNSS_MODE 111 never applies. Pixelmb and Pro are clean.
+  `convert_parameters` migrates only stored values, so the lines did
+  nothing and GNSS_MODE 111 never applied. Fixed on beta in `ab4a25e64b`.
+  Every other name in the Pyro, pixelmb and Pro defaults exists in 4.6
+  (checked against a pixelmb board on 2026-12-04).
 
 ## Parameter indexes
 
@@ -179,8 +181,8 @@ at 60 worth keeping. Ask Skybrush to leave 63 free in their table.
    pro.
 2. Cherry-pick SHOW_LINK_LED, resolve it as described above, and settle
    the pixel-grid precedence and clearing at authorization.
-3. Fix NAV-STATUS and the Pyro GPS defaults, and drop the MatekH743-bdshot
-   defaults rewrite.
+3. Fix NAV-STATUS and drop the MatekH743-bdshot defaults rewrite. The Pyro
+   GPS defaults are fixed (`ab4a25e64b`).
 4. Reply to Thomas with:
    - the AFS answer;
    - the @LOGZ points;
