@@ -3,8 +3,8 @@
 Thomas Blommaert (Aerora) sent the patches below on 2 December 2026 for
 review. We reviewed them on 3 December and test-applied them to this
 branch on 4 December. The GPS rollover pair went onto beta on 4 December
-as `1527f822e9` and `d1702ee6a4`; @LOGZ and SHOW_LINK_LED are still to
-take.
+as `1527f822e9` and `d1702ee6a4`, and @LOGZ as `78fe9f737a`;
+SHOW_LINK_LED is still to take.
 
 State when written: `lightdynamix-4.6-beta` at `00a72f845b`, the same
 commit as `lightdynamix-4.6-pos-tune`.
@@ -82,6 +82,13 @@ The stream runs only while disarmed, yields to every other MAVFTP user,
 and uses about 82 KB of heap while open. `LOG_ZFTP` takes LOG_ index 60;
 beta's LOG_ table uses 0-12.
 
+Taken onto beta as `78fe9f737a`, unchanged. It costs 4.0 KB of flash on
+the pixelmb (29.5 KB left). In SITL, `@LOGZ/version` returned `ALZ1`, and
+`@LOGZ/1`, read while that log was still being written, came as 321 KB
+for a 2.24 MB log in 3.9 s. A decoder written from `logz_codec.h` alone
+gave back the SD card file byte for byte, with all 69 block CRCs and the
+stream CRC correct.
+
 Points to raise with Thomas:
 
 - The backend has no lock. MAVFTP alone is safe, but a Lua
@@ -93,6 +100,9 @@ Points to raise with Thomas:
   with `LOG_ZFTP` behind the same define.
 - Only Aerora's reader understands the format, so it stays a fork feature
   and does not go upstream.
+- Opening a stream reports the raw log size, not the compressed one, so a
+  generic MAVFTP client expects more bytes than come (pymavlink warns and
+  finishes). `@LOGZ` cannot be listed; logs are asked for by number.
 
 ### Link test lights, SHOW_LINK_LED (eb30f596fc)
 
@@ -184,8 +194,8 @@ at 60 worth keeping. Ask Skybrush to leave 63 free in their table.
 
 ## Next steps
 
-1. Cherry-pick @LOGZ, then build pixel, pixelmb and pro. The rollover pair
-   is on beta and builds for pixelmb, Pyro and Pro.
+1. Done: the rollover pair and @LOGZ are on beta and build for pixel,
+   pixelmb, Pyro and Pro.
 2. Cherry-pick SHOW_LINK_LED, resolve it as described above, and settle
    the pixel-grid precedence and clearing at authorization.
 3. Fix NAV-STATUS and drop the MatekH743-bdshot defaults rewrite. The Pyro
