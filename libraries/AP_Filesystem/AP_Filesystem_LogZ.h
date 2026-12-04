@@ -43,6 +43,7 @@
 #include "AP_Filesystem_backend.h"
 
 #include "AP_Filesystem_config.h"
+#include <AP_HAL/Semaphores.h>
 #include <AP_Logger/AP_Logger_config.h>
 
 #if AP_FILESYSTEM_LOGZ_ENABLED && !(AP_FILESYSTEM_FILE_READING_ENABLED && HAL_LOGGING_FILESYSTEM_ENABLED)
@@ -64,7 +65,7 @@ public:
     int stat(const char *pathname, struct stat *stbuf) override;
 
     // true when fd is the open stream of a log (not the version file)
-    bool is_stream(int fd) const { return fd == STREAM_FD && stream != nullptr; }
+    bool is_stream(int fd);
 
 private:
     struct Stream;
@@ -79,6 +80,10 @@ private:
     // the version file: open or not, and the read position
     bool version_open;
     uint8_t version_pos;
+
+    // guards the stream and the version file: MAVFTP and a Lua script can
+    // open, read and close them from different threads
+    HAL_Semaphore sem;
 
     // parses "<n>" or "<n>.<offset>"
     static bool parse_name(const char *fname, uint16_t &list_entry, uint32_t &start_offset);

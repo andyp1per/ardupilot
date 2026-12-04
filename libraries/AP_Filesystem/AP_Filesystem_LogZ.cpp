@@ -162,6 +162,8 @@ bool AP_Filesystem_LogZ::parse_name(const char *fname, uint16_t &list_entry, uin
 
 int AP_Filesystem_LogZ::stat(const char *name, struct stat *stbuf)
 {
+    WITH_SEMAPHORE(sem);
+
     char path[48];
     uint16_t list_entry, file_number;
     uint32_t start_offset;
@@ -196,6 +198,8 @@ int AP_Filesystem_LogZ::stat(const char *name, struct stat *stbuf)
 
 int AP_Filesystem_LogZ::open(const char *fname, int flags, bool allow_absolute_paths)
 {
+    WITH_SEMAPHORE(sem);
+
     char path[48];
     uint16_t list_entry, file_number;
     uint32_t start_offset;
@@ -309,6 +313,8 @@ int AP_Filesystem_LogZ::open(const char *fname, int flags, bool allow_absolute_p
 
 int AP_Filesystem_LogZ::close(int fd)
 {
+    WITH_SEMAPHORE(sem);
+
     if (fd == VERSION_FD && version_open) {
         version_open = false;
         return 0;
@@ -323,6 +329,13 @@ int AP_Filesystem_LogZ::close(int fd)
     return 0;
 }
 
+bool AP_Filesystem_LogZ::is_stream(int fd)
+{
+    WITH_SEMAPHORE(sem);
+    return fd == STREAM_FD && stream != nullptr;
+}
+
+// called with sem held
 bool AP_Filesystem_LogZ::load_block(uint32_t block)
 {
     Stream &s = *stream;
@@ -358,6 +371,8 @@ bool AP_Filesystem_LogZ::load_block(uint32_t block)
 
 int32_t AP_Filesystem_LogZ::read(int fd, void *buf, uint32_t count)
 {
+    WITH_SEMAPHORE(sem);
+
     if (fd == VERSION_FD && version_open) {
         const uint32_t n = MIN(count, LOGZ_VERSION_SIZE - version_pos);
         memcpy(buf, &logz_version_text[version_pos], n);
@@ -432,6 +447,8 @@ int32_t AP_Filesystem_LogZ::read(int fd, void *buf, uint32_t count)
 
 int32_t AP_Filesystem_LogZ::lseek(int fd, int32_t offset, int whence)
 {
+    WITH_SEMAPHORE(sem);
+
     if (fd == VERSION_FD && version_open) {
         if (whence == SEEK_CUR) {
             offset += version_pos;
