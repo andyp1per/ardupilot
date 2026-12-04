@@ -47,6 +47,55 @@ MatekH743 order:
 Channel 1 is WiFi and channel 2 the radio, as Skybrush's status packet
 assumes. The Pro has them the other way round.
 
+## WiFi link and log download speed
+
+The WiFi module is an ESP32-C6 running DroneBridge for ESP32, "1.0.0
+DroneShow Edition (BETA)", on SERIAL1 (UART7). Its settings as found on
+2026-12-04:
+
+- MAVLink mode (`proto` 4), no RTS/CTS (`gpio_rts`/`gpio_cts` 0), 576-byte
+  UDP packets or 50 ms (`trans_pack_size`, `serial_timeout`).
+- It listens for UDP on 14745 and sends to every client that has sent it a
+  packet; Mission Planner shows up as 192.168.2.2:14550.
+- In access point mode it is at 192.168.2.1, with a web page and a JSON API
+  there (`/api/settings`, `/api/system/stats`; a POST of the settings
+  restarts the module). `read_bytes` in the stats counts the bytes it has
+  read from the UART.
+- In client mode it retries the configured access point every 2.4 s. After
+  30 minutes of failures (`show_ap_fail_to` 1800000) it brought up its own
+  network, named after its hostname (Astro1_191), not `ssid_ap`.
+
+`BRD_SER1_RTSCTS` 2 (auto) settles to no flow control with this module
+(`FlowCtrl=0` in `@SYS/uarts.txt`). Without flow control the conventional
+log download (LOG_REQUEST_DATA) sends one LOG_DATA per call of the logger's
+send loop; with flow control it sends 10, and over USB 250.
+
+Measured on 2026-12-04 on a bench pixelmb (`bf0a109d`) with a 3.67 MB log
+written disarmed, the PC 1 m from the module:
+
+| Link | Log data | Notes |
+|---|---|---|
+| USB | 798 KB/s | whole log in 4.6 s, nothing lost |
+| WiFi, 921600 | 68 KB/s | the UART limit: the FC sent 80 KB/s and the ESP read all of it; nothing lost |
+| WiFi, 2 Mbaud | 122 KB/s | Mission Planner 118 KB/s; the FC sent 144 KB/s, its own limit at one LOG_DATA per call |
+
+- At 921600 a LOG_DATA carries 90 bytes of log in about 104 on the wire,
+  so about 79 KB/s of log data is the most the link can carry.
+- At 2 Mbaud the ESP read 0.6% fewer bytes than the FC sent: its UART
+  overflows now and then under a sustained full-rate stream. 1.3% of the
+  LOG_DATA were lost, in runs of 3-50 packets, and have to be asked for
+  again. Telemetry without a download lost nothing in 20 s, and the FC saw
+  no receive errors on SERIAL1.
+- The FC's `SERIAL1_BAUD` and DroneBridge's `baud` must match; a mismatch
+  leaves the WiFi link dead. `defaults.parm` sets 921600, so going to
+  2 Mbaud has to change the firmware default and every module together.
+- With RTS/CTS wired between the ESP and UART7 (PE9 RTS, PE10 CTS) the FC
+  would send 10 LOG_DATA per call and could run 3-4 Mbaud without loss;
+  `SERIALn_BAUD` takes any rate above 2000 as given. Whether the
+  motherboard routes RTS/CTS to the WiFi connector is still to be checked.
+- The compressed download (@LOGZ) sends 0.36-0.46 of the data over the same
+  link.
+
 ## Moving a Pixel from the Pyro target
 
 Drone 187 ran a Pyro build (APJ 5281) with the Pixel tune loaded as
