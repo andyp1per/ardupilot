@@ -132,18 +132,16 @@ const AP_Filesystem::Backend &AP_Filesystem::backend_by_fd(int &fd) const
     return backends[idx];
 }
 
+#if AP_FILESYSTEM_LOGZ_ENABLED
 /*
   true when fd is an open stream of the compressed log download (@LOGZ)
  */
 bool AP_Filesystem::fd_is_logz_stream(int fd) const
 {
-#if AP_FILESYSTEM_LOGZ_ENABLED
     const Backend &backend = backend_by_fd(fd);
     return &backend.fs == &fs_logz && fs_logz.is_stream(fd);
-#else
-    return false;
-#endif
 }
+#endif
 
 int AP_Filesystem::open(const char *fname, int flags, bool allow_absolute_paths)
 {
