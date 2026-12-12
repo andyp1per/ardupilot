@@ -23,10 +23,11 @@ The log names refer to the Light Dynamix support archive (`PixelPro/`,
 - NeoPixel outputs PWM5 and PWM6 on TIM3. The schematic labels PB0/PB1 as
   TIM1, which is wrong. Jumpers JP3/JP4 default to PWM6 driving both
   trigger-board LED outputs, hence `SHOW_LED0_CHAN` 6.
-- Eight pyro trigger outputs as RELAY1-8 (GPIO 64, 62, 63, 65-69), plus the
-  trigger board's shift register and latch (GPIO 70-73). `DEFAULTGPIO
-  OUTPUT LOW PULLDOWN` in both the firmware and the bootloader keeps every
-  unused pin low, so no trigger can float at boot.
+- Eight pyro trigger outputs, `Pyro_Trig_Sig1-8` on the schematic, on GPIO
+  64, 62, 63 and 65-69 (PD10, PA8, PD7, PC13, PC4, PC5, PE12, PE15), each
+  with a 47k pull-down. `DEFAULTGPIO OUTPUT LOW PULLDOWN`, in the bootloader
+  too, holds unused pins low. See "Pyro" below for the channel order and the
+  trigger boards' control lines (GPIO 70-73).
 - RGB status LED, active high (GPIO 90-92).
 - 4S battery. Voltage divider 200k/22k (`BATT_VOLT_MULT` 10.09). Current
   from an INA139 with a 0.5 mOhm shunt (`BATT_AMP_PERVLT` 37.3).
@@ -62,6 +63,28 @@ The log names refer to the Light Dynamix support archive (`PixelPro/`,
   identity of its own. On the bench it sent nothing as component 240, so
   anything that expects RSSI/BSSID values from the module gets no data on
   the Pro. Its UDP ports cannot be read through the flight controller.
+
+## Pyro
+
+- Two trigger boards take four channels each: board 1 (J26/J27) gets
+  `Pyro_Trig_Sig1-4`, board 2 (J24/J25) `Sig5-8`. On the drones, Skybrush
+  channels 1-4 are board 2's Sig5-8 and channels 5-8 are board 1's Sig4-1,
+  so `defaults.parm` sets `RELAY1-8_PIN` to 66, 67, 68, 69, 65, 63, 62, 64.
+  The hwdef labels follow the FC schematic, where Relay n is Sig n.
+- Both boards also take Parallel Load (PB2, `LS_RD1`), Clock Pulse (PA3,
+  `LS_RD2`) and `Latch_reset` (PC3). Board 1 returns Data Serial1 (PC2,
+  `LS_RD3`), and the boards' shift registers chain through SER-CHAIN. The FC
+  has no pull resistors on these lines, so the trigger boards set their idle
+  level. They have to stay inputs: up to 0590cdc63a PB2, PA3 and PC3 were
+  driven low and no channel fired (LightDynamix, 11 Dec 2026). Which of the
+  three blocks firing needs the trigger board schematic to tell;
+  `Latch_reset` is the likely one. The hwdef lists them as inputs because
+  `DEFAULTGPIO` would otherwise drive them low.
+- `SHOW_PYRO_TYPE` 5 (relays) and `SHOW_PYRO_MINALT` 2 are the vendor's
+  values.
+- Drones need the board 5283 bootloader. The NxtPX4v2 bootloader some came
+  with drives PC13 high at power-up, and PC13 is `Pyro_Trig_Sig4`
+  (Skybrush channel 5).
 
 ## Bootloader
 
