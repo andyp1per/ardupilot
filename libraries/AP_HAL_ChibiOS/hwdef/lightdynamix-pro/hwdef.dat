@@ -109,6 +109,9 @@ PD4 USART2_RTS USART2
 define DEFAULT_SERIAL2_PROTOCOL SerialProtocol_None
 define DEFAULT_SERIAL2_BAUD 115
 
+define DEFAULT_SERIAL9_PROTOCOL SerialProtocol_MAVLink2
+define DEFAULT_SERIAL9_BAUD 115
+
 # ----------------- PWM & GPIO -----------------
 # Motors
 PA2  TIM2_CH3 TIM2 PWM(1) GPIO(51) BIDIR
