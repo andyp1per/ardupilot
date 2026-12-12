@@ -134,11 +134,13 @@ PE15 GPIO_Relay_8 OUTPUT LOW GPIO(69)
 # one relay per pyro trigger output, pins set in defaults.parm
 define AP_RELAY_NUM_RELAYS 8
 
-# trigger board shift register and latch
-PB2 LS_RD1 OUTPUT LOW GPIO(70) # Parallel Load
-PA3 LS_RD2 OUTPUT LOW GPIO(71) # Clock Pulse
+# trigger board shift register and latch: inputs, so the trigger boards set
+# their idle level (driven low, no channel fired). Listed so that DEFAULTGPIO
+# does not drive them low.
+PB2 LS_RD1 INPUT GPIO(70)      # Parallel Load
+PA3 LS_RD2 INPUT GPIO(71)      # Clock Pulse
 PC2 LS_RD3 INPUT GPIO(72)      # Data Serial1
-PC3 LATCH_RESET OUTPUT LOW GPIO(73)
+PC3 LATCH_RESET INPUT GPIO(73) # Latch_reset
 
 # RGB LED, active high
 PD13 LED_BLUE OUTPUT HIGH GPIO(90)
