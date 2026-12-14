@@ -28859,6 +28859,8 @@ return update, 1000
             self.SmartAudioVTX,
             self.SmartAudio21VTX,
             self.TrampVTX,
+            self.MSPVTXTableUpload,
+            self.MSPVTXTableReadBack,
             self.OSDParamConfig,
             self.EKFBootstrapReset,
             self.RTL_ALT_FINAL_M,
