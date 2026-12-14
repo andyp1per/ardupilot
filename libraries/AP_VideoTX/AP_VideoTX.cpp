@@ -624,7 +624,7 @@ void AP_VideoTX::announce_vtx_settings() const
     const uint8_t channel = rejected ? _current_channel : uint8_t(_channel.get());
     const uint16_t freq = rejected ? _current_frequency : uint16_t(_frequency_mhz.get());
     GCS_SEND_TEXT(MAV_SEVERITY_INFO, "VTX: %s%d %dMHz, PWR: %dmW",
-        band_names[band], channel + 1, freq,
+        band < MAX_BANDS ? band_names[band] : "?", channel + 1, freq,
         has_option(VideoOptions::VTX_PITMODE) ? 0 : _power_mw.get());
 }
 
