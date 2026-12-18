@@ -903,11 +903,8 @@ private:
     // update the velocity error a lagging GPS receiver would show, for EK3_OPTIONS GpsHighGDeweight
     void updateGpsHighGLagErr(const Vector3F &delVelNav);
 
-    // update the extra GPS velocity variances for EK3_OPTIONS GpsHighGDeweight
-    void updateGpsHighGVar();
-
-    // extra GPS velocity variances for this fusion step, for EK3_OPTIONS GpsHighGDeweight ((m/s)^2)
-    void getGpsHighGObsVar(ftype &varNE, ftype &varD) const;
+    // extra GPS velocity check variances for this fusion step, for EK3_OPTIONS GpsHighGDeweight ((m/s)^2)
+    void getGpsHighGCheckVar(ftype &varNE, ftype &varD) const;
 #endif
 
     // reset the vertical position state using the last height measurement
@@ -1156,19 +1153,19 @@ private:
     ftype accNavMagHoriz;           // magnitude of navigation accel in horizontal plane (m/s^2)
 #if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
     // EK3_OPTIONS GpsHighGDeweight: the time constant of the receiver lag
-    // it models, fitted to a u-blox M10's catch-up after 6 g pulls: the worst
-    // logged velocity innovation ratio (XKF4.SV) was 0.82 at 0.5 s and 0.49 at
-    // 0.6 s, and 0.7 s, at 0.40, deweights more in sustained turns
-    static constexpr float GPS_HIGH_G_LAG_S = 0.6f;
-    // five time constants leave under 1% of a clipped sample in the lag
-    static constexpr int32_t GPS_HIGH_G_CLIP_HOLD_MS = int32_t(5 * GPS_HIGH_G_LAG_S * 1000);
+    // it models, longer than the worst a u-blox M10 showed, 0.45 s in 6 g
+    // loops against 0.12 s in steady flight, as the rejections run on past
+    // that: in the flights behind this option 0.6 s still left 20-28% of
+    // them and 1.2 s 8%
+    static constexpr float GPS_HIGH_G_LAG_S = 1.2f;
+    // a smaller velocity change over the lag is within the GPS's error in
+    // steady flight, which was 0.7 m/s at the 90th percentile in the flights
+    // behind this option
+    static constexpr ftype GPS_HIGH_G_MIN_ERR_MPS = 1.0;
     struct {
         Vector3f lagErr;            // velocity error of a receiver lagging the IMU's motion (m/s)
-        ftype varNE;                // extra GPS horizontal velocity variance ((m/s)^2)
-        ftype varD;                 // extra GPS vertical velocity variance ((m/s)^2)
         bool velObsNE;              // true if this step's horizontal velocity observation is the GPS's
         bool velObsD;               // true if this step's vertical velocity observation is the GPS's
-        uint32_t lastAccelClip_ms;  // time an accel this lane uses or would switch to last clipped, 0 if none (msec)
     } gpsHighG;
 #endif
     Vector3F earthRateNED;          // earths angular rate vector in NED (rad/s)
