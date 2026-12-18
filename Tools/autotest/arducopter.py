@@ -20472,8 +20472,8 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         return current_log_filepath
 
     def test_replay_gps_high_g_bit(self):
-        '''EK3_OPTIONS GpsHighGDeweight on, through hard accelerations and
-        a clip on the second IMU, whose RISI flag Replay must restore'''
+        '''EK3_OPTIONS GpsHighGDeweight on, through hard accelerations that
+        widen the GPS velocity check'''
         self.set_parameters({
             "LOG_REPLAY": 1,
             "LOG_DISARMED": 1,
@@ -20489,56 +20489,48 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
 
         self.takeoffAndMoveAway()
 
-        self.progress("Pitch hard, clipping the second IMU's accel briefly")
+        self.progress("Pitch hard, so the IMU shows a manoeuvre")
         self.set_rc(2, 1800)
-        self.delay_sim_time(2, reason="copter to accelerate east")
-        self.set_parameter("SIM_ACC2_BIAS_X", 160)
-        self.delay_sim_time(0.5, reason="second IMU's accel to clip")
-        self.set_parameter("SIM_ACC2_BIAS_X", 0)
-        self.delay_sim_time(2, reason="copter to keep accelerating with the clip in the lag")
+        self.delay_sim_time(3, reason="copter to accelerate east")
         self.set_rc(2, 1500)
         self.hover()
         self.do_RTL()
 
         self.reboot_sitl()
 
-        # Replay matching proves nothing about the clip unless it was logged:
-        # the second IMU's flag must be seen clear before the bias, set under
-        # it, and only clear once the bias has been gone for a second
+        # Replay matching proves nothing about the option unless it widened a
+        # check: replayed with it off, the GPS velocity test ratio must differ
+        util.run_cmd(
+            ['build/sitl/tool/Replay', '--parm', 'EK3_OPTIONS=0', current_log_filepath],
+            directory=util.topdir(),
+            checkfail=True,
+            show=True,
+            output=True,
+        )
+        off_log_filepath = self.current_onboard_log_filepath()
+        flown = {}
         dfreader = self.dfreader_for_path(current_log_filepath)
-        clip_tail_us = 1000000  # sampling latency allowed after the bias is removed
-        bias = None  # None before the bias, True under it, False after it
-        bias_removed_us = None
-        frame_us = None
-        seen = set()
         while True:
-            m = dfreader.recv_match(type=['PARM', 'RFRH', 'RISI'])
+            m = dfreader.recv_match(type='XKF4')
             if m is None:
                 break
-            mtype = m.get_type()
-            if mtype == 'RFRH':
-                frame_us = m.TimeUS
+            flown[(m.TimeUS, m.C)] = m.SV
+        compared = 0
+        differ = 0
+        dfreader = self.dfreader_for_path(off_log_filepath)
+        while True:
+            m = dfreader.recv_match(type='XKF4')
+            if m is None:
+                break
+            key = (m.TimeUS, m.C - 100)
+            if m.C < 100 or key not in flown:
                 continue
-            if mtype == 'PARM':
-                if m.Name == 'SIM_ACC2_BIAS_X' and (bias is not None or m.Value != 0):
-                    bias = m.Value != 0
-                    if not bias and bias_removed_us is None:
-                        bias_removed_us = m.TimeUS
-                continue
-            if m.I != 1 or frame_us is None:
-                continue
-            if bias is None:
-                phase = 'before'
-            elif bias:
-                phase = 'under'
-            elif frame_us - bias_removed_us > clip_tail_us:
-                phase = 'after'
-            else:
-                continue
-            seen.add((phase, bool(m.Flags & (1 << 5))))
-        expected = {('before', False), ('under', True), ('after', False)}
-        if not expected.issubset(seen) or ('before', True) in seen or ('after', True) in seen:
-            raise NotAchievedException("Second IMU clip flag not clear, set, clear around the bias: %s" % str(sorted(seen)))
+            compared += 1
+            if m.SV != flown[key]:
+                differ += 1
+        self.progress("GPS velocity test ratio differs on %u of %u EKF steps without the option" % (differ, compared))
+        if compared == 0 or differ == 0:
+            raise NotAchievedException("Option did not change the GPS velocity check (%u of %u steps)" % (differ, compared))
 
         return current_log_filepath
 
