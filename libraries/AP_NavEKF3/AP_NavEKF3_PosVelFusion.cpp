@@ -82,16 +82,22 @@ void NavEKF3_core::ResetVelocity(resetDataSource velResetSource)
 }
 
 #if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
+// EK3_OPTIONS GpsHighGVelCheck: how long a velocity change counts as a
+// manoeuvre. A u-blox M10 lagged 0.45 s in 6 g loops, but its rejections ran
+// on past that: in the flights behind this option 0.6 s still left 20-28% of
+// them and 1.2 s 8%
+static constexpr float GPS_HIGH_G_LAG_S = 1.2f;
+// a smaller velocity change is within the GPS's error in steady flight, 0.7 m/s
+// at the 90th percentile in those flights
+static constexpr float GPS_HIGH_G_MIN_ERR_MPS = 1.0f;
+
 /*
   update the velocity error a GPS receiver lagging the motion would show,
-  for EK3_OPTIONS GpsHighGVelCheck. The receiver is taken to follow the
-  vehicle's velocity through a first-order lag of GPS_HIGH_G_LAG_S, so
-  its error is the measured velocity change, leaking away with that time
-  constant. It is built from the IMU's delta velocities, rotated by the
-  EKF's attitude, not from the EKF's velocity, so neither a velocity reset
-  nor a correction of the velocity, the GPS's own included, reads as a
-  manoeuvre. An attitude reset rotates the later samples, so it can cancel
-  the error briefly.
+  for EK3_OPTIONS GpsHighGVelCheck: the IMU's velocity change, leaking away
+  with GPS_HIGH_G_LAG_S. It comes from the IMU's delta velocities rather than
+  the EKF's velocity, so neither a velocity reset nor a correction, the GPS's
+  own included, reads as a manoeuvre. An attitude reset rotates the later
+  samples, so it can cancel the error briefly.
  */
 void NavEKF3_core::updateGpsHighGLagErr(const Vector3F &delVelNav)
 {
@@ -104,50 +110,34 @@ void NavEKF3_core::updateGpsHighGLagErr(const Vector3F &delVelNav)
 }
 
 /*
-  the extra variances for this step's GPS velocity innovation check, for
-  EK3_OPTIONS GpsHighGVelCheck ((m/s)^2)
+  the extra variances for this step's GPS velocity innovation check, which
+  tests axes 0 to imax, for EK3_OPTIONS GpsHighGVelCheck ((m/s)^2)
 
-  A receiver's navigation filter is tuned for its dynamic model, and in
-  hard manoeuvres it can fall behind, and it says so in its reported speed
-  accuracy. The fusion already uses that accuracy as the GPS velocity
-  noise; the check does not, so that a receiver reporting poor accuracy
-  does not widen what it accepts. While the IMU shows the vehicle's
-  velocity changing by more than GPS_HIGH_G_MIN_ERR_MPS over
-  GPS_HIGH_G_LAG_S, the check adds it too, so that a lag the receiver
-  admits is not rejected. Nothing is added in straight, steady flight.
-
-  The velocity check tests its axes together, so it is added only when
-  every axis it tests on this step holds the GPS's observation. It tests
-  the vertical axis on the conditions below, as in FuseVelPosNED(), which
-  do not depend on which source SelectVelPosFusion() loaded into it, and
-  the GPS's vertical velocity is loaded on the newest sample's validity,
-  so the delayed sample can hold a placeholder.
-
-  A false acceleration from an IMU fault opens the gate as a manoeuvre
-  does, but adds only what the receiver reports, which is small while the
-  GPS is good. In SITL, whose speed accuracy the EKF floors at
-  EK3_VELNE_M_NSE, a 5-10 m/s/s bias on the primary IMU's accel delayed
-  the lane switch from 0.38-0.58 s to 0.58-0.79 s; 2 and 20 m/s/s did not.
+  The fusion uses the receiver's speed accuracy as the GPS velocity noise,
+  but the check leaves it out, so that a receiver reporting poor accuracy
+  does not widen what it accepts. While the IMU shows a manoeuvre the check
+  adds it, so that a lag the receiver admits is not rejected. The check
+  tests its axes together, so it is added only when every axis tested, and
+  any vertical one fused, holds the GPS's velocity. A false acceleration from
+  an IMU fault opens the gate too, but widens the check only by what the
+  receiver reports.
  */
-void NavEKF3_core::getGpsHighGCheckVar(ftype &varNE, ftype &varD) const
+void NavEKF3_core::getGpsHighGCheckVar(uint8_t imax, ftype &varNE, ftype &varD) const
 {
     varNE = 0;
     varD = 0;
     if (!frontend->option_is_enabled(NavEKF3::Option::GpsHighGVelCheck)) {
         return;
     }
-    if ((gpsHighG.lagErr.xy().length() <= GPS_HIGH_G_MIN_ERR_MPS) && (fabsF(gpsHighG.lagErr.z) <= GPS_HIGH_G_MIN_ERR_MPS)) {
-        return;
-    }
     // the GPS velocity is loaded only when aiding is absolute
     if (!gpsHighG.velObsNE || fusingStationaryZeroVel) {
         return;
     }
-    bool velZTested = frontend->sources.useVelZSource(AP_NavEKF_Source::SourceZ::GPS, core_index) && gpsDataDelayed.have_vz;
-#if EK3_FEATURE_EXTERNAL_NAV
-    velZTested = velZTested || (frontend->sources.useVelZSource(AP_NavEKF_Source::SourceZ::EXTNAV, core_index) && extNav.useVel);
-#endif
-    if (velZTested && !(gpsHighG.velObsD && gpsDataDelayed.have_vz)) {
+    // a GPS vertical velocity the delayed sample does not have is a placeholder
+    if (gpsHighG.velObsD ? !gpsDataDelayed.have_vz : (imax == 2)) {
+        return;
+    }
+    if ((gpsHighG.lagErr.xy().length_squared() <= sq(GPS_HIGH_G_MIN_ERR_MPS)) && (fabsF(gpsHighG.lagErr.z) <= GPS_HIGH_G_MIN_ERR_MPS)) {
         return;
     }
     // zero when the receiver does not report it
@@ -984,17 +974,6 @@ void NavEKF3_core::FuseVelPosNED()
             }
         }
 
-#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
-        // after the aliasing check, so not on a step it has just found the IMU data bad
-        if (!badIMUdata && (badIMUdata_ms != imuSampleTime_ms)) {
-            ftype highGVarNE, highGVarD;
-            getGpsHighGCheckVar(highGVarNE, highGVarD);
-            R_OBS_DATA_CHECKS[0] += highGVarNE;
-            R_OBS_DATA_CHECKS[1] += highGVarNE;
-            R_OBS_DATA_CHECKS[2] += highGVarD;
-        }
-#endif
-
         // Test horizontal position measurements
         if (fusePosData) {
             innovVelPos[3] = stateStruct.position.x - velPosObs[3];
@@ -1070,6 +1049,16 @@ void NavEKF3_core::FuseVelPosNED()
             if ((PV_AidingMode != AID_ABSOLUTE || !fuse_gps_vz) && !fuse_extnav_vz) {
                 imax = 1;
             }
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
+            // not on a step the aliasing check has just found the IMU data bad
+            if (!badIMUdata && (badIMUdata_ms != imuSampleTime_ms)) {
+                ftype highGVarNE, highGVarD;
+                getGpsHighGCheckVar(imax, highGVarNE, highGVarD);
+                R_OBS_DATA_CHECKS[0] += highGVarNE;
+                R_OBS_DATA_CHECKS[1] += highGVarNE;
+                R_OBS_DATA_CHECKS[2] += highGVarD;
+            }
+#endif
 
             // Apply an innovation consistency threshold test
             ftype innovVelSumSq = 0; // sum of squares of velocity innovations

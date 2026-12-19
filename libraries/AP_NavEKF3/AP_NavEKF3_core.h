@@ -904,7 +904,7 @@ private:
     void updateGpsHighGLagErr(const Vector3F &delVelNav);
 
     // extra GPS velocity check variances for this fusion step, for EK3_OPTIONS GpsHighGVelCheck ((m/s)^2)
-    void getGpsHighGCheckVar(ftype &varNE, ftype &varD) const;
+    void getGpsHighGCheckVar(uint8_t imax, ftype &varNE, ftype &varD) const;
 #endif
 
     // reset the vertical position state using the last height measurement
@@ -1152,16 +1152,6 @@ private:
     ftype accNavMag;                // magnitude of navigation accel - used to adjust GPS obs variance (m/s^2)
     ftype accNavMagHoriz;           // magnitude of navigation accel in horizontal plane (m/s^2)
 #if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
-    // EK3_OPTIONS GpsHighGVelCheck: the time constant of the receiver lag
-    // it models, longer than the worst a u-blox M10 showed, 0.45 s in 6 g
-    // loops against 0.12 s in steady flight, as the rejections run on past
-    // that: in the flights behind this option 0.6 s still left 20-28% of
-    // them and 1.2 s 8%
-    static constexpr float GPS_HIGH_G_LAG_S = 1.2f;
-    // a smaller velocity change over the lag is within the GPS's error in
-    // steady flight, which was 0.7 m/s at the 90th percentile in the flights
-    // behind this option
-    static constexpr ftype GPS_HIGH_G_MIN_ERR_MPS = 1.0;
     struct {
         Vector3f lagErr;            // velocity error of a receiver lagging the IMU's motion (m/s)
         bool velObsNE;              // true if this step's horizontal velocity observation is the GPS's
