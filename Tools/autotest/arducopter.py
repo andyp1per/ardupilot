@@ -20472,7 +20472,7 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         return current_log_filepath
 
     def test_replay_gps_high_g_bit(self):
-        '''EK3_OPTIONS GpsHighGDeweight on, through hard accelerations that
+        '''EK3_OPTIONS GpsHighGVelCheck on, through hard accelerations that
         widen the GPS velocity check'''
         self.set_parameters({
             "LOG_REPLAY": 1,
@@ -21247,7 +21247,7 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             ('BodyOdom', self.test_replay_body_odom_bit),
             ('Beacon', self.test_replay_beacon_bit),
             ('OpticalFlow', self.test_replay_optical_flow_bit),
-            ('GPSHighGDeweight', self.test_replay_gps_high_g_bit),
+            ('GPSHighGVelCheck', self.test_replay_gps_high_g_bit),
         ]
         for (name, func) in bits:
             self.start_subtest("%s" % name)
