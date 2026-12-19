@@ -105,7 +105,7 @@ void NavEKF3_core::updateGpsHighGLagErr(const Vector3F &delVelNav)
         gpsHighG.lagErr.zero();
         return;
     }
-    const float leak = constrain_float(float(imuDataDelayed.delVelDT) / GPS_HIGH_G_LAG_S, 0.0f, 1.0f);
+    const float leak = constrain_float(float(imuDataDelayed.delVelDT) * (1.0f / GPS_HIGH_G_LAG_S), 0.0f, 1.0f);
     gpsHighG.lagErr = gpsHighG.lagErr * (1.0f - leak) + delVelNav.tofloat();
 }
 
@@ -116,11 +116,13 @@ void NavEKF3_core::updateGpsHighGLagErr(const Vector3F &delVelNav)
   The fusion uses the receiver's speed accuracy as the GPS velocity noise,
   but the check leaves it out, so that a receiver reporting poor accuracy
   does not widen what it accepts. While the IMU shows a manoeuvre the check
-  adds it, so that a lag the receiver admits is not rejected. The check
-  tests its axes together, so it is added only when every axis tested, and
-  any vertical one fused, holds the GPS's velocity. A false acceleration from
-  an IMU fault opens the gate too, but widens the check only by what the
-  receiver reports.
+  adds it, but no more than the square of the horizontal lag error on each
+  horizontal axis and of the vertical one on the vertical, so that a lag the
+  receiver admits is not rejected but a larger error it reports still is.
+  The check tests its axes together, so it is added only when every axis
+  tested, and any vertical one fused, holds the GPS's velocity. A false
+  acceleration from an IMU fault opens the gate too, but widens the check
+  only by the GPS velocity noise the fusion uses.
  */
 void NavEKF3_core::getGpsHighGCheckVar(uint8_t imax, ftype &varNE, ftype &varD) const
 {
@@ -137,13 +139,17 @@ void NavEKF3_core::getGpsHighGCheckVar(uint8_t imax, ftype &varNE, ftype &varD) 
     if (gpsHighG.velObsD ? !gpsDataDelayed.have_vz : (imax == 2)) {
         return;
     }
-    if ((gpsHighG.lagErr.xy().length_squared() <= sq(GPS_HIGH_G_MIN_ERR_MPS)) && (fabsF(gpsHighG.lagErr.z) <= GPS_HIGH_G_MIN_ERR_MPS)) {
+    // a vertical manoeuvre widens the horizontal axes too: gating them apart
+    // left four times the rejections in the flights behind this option
+    const float lagErrNESq = gpsHighG.lagErr.xy().length_squared();
+    if ((lagErrNESq <= sq(GPS_HIGH_G_MIN_ERR_MPS)) && (fabsF(gpsHighG.lagErr.z) <= GPS_HIGH_G_MIN_ERR_MPS)) {
         return;
     }
     // zero when the receiver does not report it
-    varNE = sq(gpsSpdAccuracy);
+    const ftype spdAccVar = sq(gpsSpdAccuracy);
+    varNE = MIN(spdAccVar, ftype(lagErrNESq));
     if (gpsHighG.velObsD) {
-        varD = varNE;
+        varD = MIN(spdAccVar, ftype(sq(gpsHighG.lagErr.z)));
     }
 }
 #endif // EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
