@@ -244,7 +244,7 @@ void NavEKF3_core::InitialiseVariables()
     dtEkfAvg = EKF_TARGET_DT;
     dt = 0;
     velDotNEDfilt.zero();
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
     gpsHighG = {};
 #endif
     lastKnownPositionNE.zero();
@@ -773,7 +773,7 @@ void NavEKF3_core::UpdateStrapdownEquationsNED()
     // calculate the rate of change of velocity (used for launch detect and other functions)
     velDotNED = delVelNav / imuDataDelayed.delVelDT;
 
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
     updateGpsHighGLagErr(delVelNav);
 #endif
 

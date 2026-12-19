@@ -899,11 +899,11 @@ private:
     // reset velocity states using the last GPS measurement
     void ResetVelocity(resetDataSource velResetSource);
 
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
-    // update the velocity error a lagging GPS receiver would show, for EK3_OPTIONS GpsHighGDeweight
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
+    // update the velocity error a lagging GPS receiver would show, for EK3_OPTIONS GpsHighGVelCheck
     void updateGpsHighGLagErr(const Vector3F &delVelNav);
 
-    // extra GPS velocity check variances for this fusion step, for EK3_OPTIONS GpsHighGDeweight ((m/s)^2)
+    // extra GPS velocity check variances for this fusion step, for EK3_OPTIONS GpsHighGVelCheck ((m/s)^2)
     void getGpsHighGCheckVar(ftype &varNE, ftype &varD) const;
 #endif
 
@@ -1151,8 +1151,8 @@ private:
     Matrix3F prevTnb;               // previous nav to body transformation used for INS earth rotation compensation
     ftype accNavMag;                // magnitude of navigation accel - used to adjust GPS obs variance (m/s^2)
     ftype accNavMagHoriz;           // magnitude of navigation accel in horizontal plane (m/s^2)
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
-    // EK3_OPTIONS GpsHighGDeweight: the time constant of the receiver lag
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
+    // EK3_OPTIONS GpsHighGVelCheck: the time constant of the receiver lag
     // it models, longer than the worst a u-blox M10 showed, 0.45 s in 6 g
     // loops against 0.12 s in steady flight, as the rejections run on past
     // that: in the flights behind this option 0.6 s still left 20-28% of

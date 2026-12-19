@@ -81,10 +81,10 @@ void NavEKF3_core::ResetVelocity(resetDataSource velResetSource)
 
 }
 
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
 /*
   update the velocity error a GPS receiver lagging the motion would show,
-  for EK3_OPTIONS GpsHighGDeweight. The receiver is taken to follow the
+  for EK3_OPTIONS GpsHighGVelCheck. The receiver is taken to follow the
   vehicle's velocity through a first-order lag of GPS_HIGH_G_LAG_S, so
   its error is the measured velocity change, leaking away with that time
   constant. It is built from the IMU's delta velocities, rotated by the
@@ -95,7 +95,7 @@ void NavEKF3_core::ResetVelocity(resetDataSource velResetSource)
  */
 void NavEKF3_core::updateGpsHighGLagErr(const Vector3F &delVelNav)
 {
-    if (!frontend->option_is_enabled(NavEKF3::Option::GpsHighGDeweight)) {
+    if (!frontend->option_is_enabled(NavEKF3::Option::GpsHighGVelCheck)) {
         gpsHighG.lagErr.zero();
         return;
     }
@@ -105,7 +105,7 @@ void NavEKF3_core::updateGpsHighGLagErr(const Vector3F &delVelNav)
 
 /*
   the extra variances for this step's GPS velocity innovation check, for
-  EK3_OPTIONS GpsHighGDeweight ((m/s)^2)
+  EK3_OPTIONS GpsHighGVelCheck ((m/s)^2)
 
   A receiver's navigation filter is tuned for its dynamic model, and in
   hard manoeuvres it can fall behind, and it says so in its reported speed
@@ -133,7 +133,7 @@ void NavEKF3_core::getGpsHighGCheckVar(ftype &varNE, ftype &varD) const
 {
     varNE = 0;
     varD = 0;
-    if (!frontend->option_is_enabled(NavEKF3::Option::GpsHighGDeweight)) {
+    if (!frontend->option_is_enabled(NavEKF3::Option::GpsHighGVelCheck)) {
         return;
     }
     if ((gpsHighG.lagErr.xy().length() <= GPS_HIGH_G_MIN_ERR_MPS) && (fabsF(gpsHighG.lagErr.z) <= GPS_HIGH_G_MIN_ERR_MPS)) {
@@ -156,7 +156,7 @@ void NavEKF3_core::getGpsHighGCheckVar(ftype &varNE, ftype &varD) const
         varD = varNE;
     }
 }
-#endif // EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#endif // EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
 
 // resets position states to last GPS measurement or to zero if in constant position mode
 void NavEKF3_core::ResetPosition(resetDataSource posResetSource)
@@ -636,7 +636,7 @@ void NavEKF3_core::SelectVelPosFusion()
     // initialise all possible data we may fuse
     fusePosData = false;
     fuseVelData = false;
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
     gpsHighG.velObsNE = false;
     gpsHighG.velObsD = false;
 #endif
@@ -647,7 +647,7 @@ void NavEKF3_core::SelectVelPosFusion()
         // Don't fuse velocity data if GPS doesn't support it
         fuseVelData = frontend->sources.useVelXYSource(AP_NavEKF_Source::SourceXY::GPS, core_index);
         fuseVelVertData = frontend->sources.useVelZSource(AP_NavEKF_Source::SourceZ::GPS, core_index) && useGpsVertVel;
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
         gpsHighG.velObsNE = fuseVelData;
         gpsHighG.velObsD = fuseVelVertData;
 #endif
@@ -683,7 +683,7 @@ void NavEKF3_core::SelectVelPosFusion()
     // extNav.velDelayed is already corrected for sensor position
     if (extNav.velToFuse && frontend->sources.useVelXYSource(AP_NavEKF_Source::SourceXY::EXTNAV, core_index)) {
         fuseVelData = true;
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
         gpsHighG.velObsNE = false;
 #endif
         velPosObs[0] = extNav.velDelayed.vel.x;
@@ -691,7 +691,7 @@ void NavEKF3_core::SelectVelPosFusion()
     }
     if (extNav.velToFuse && frontend->sources.useVelZSource(AP_NavEKF_Source::SourceZ::EXTNAV, core_index)) {
         fuseVelVertData = true;
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
         gpsHighG.velObsD = false;
 #endif
         velPosObs[2] = extNav.velDelayed.vel.z;
@@ -936,7 +936,7 @@ void NavEKF3_core::FuseVelPosNED()
             // For data integrity checks we use the same measurement variances as used to calculate the Kalman gains for all measurements except GPS horizontal velocity
             // For horizontal GPS velocity we don't want the acceptance radius to increase with reported GPS accuracy so we use a value based on best GPS performance
             // plus a margin for manoeuvres. It is better to reject GPS horizontal velocity errors early
-            // EK3_OPTIONS GpsHighGDeweight adds the reported accuracy while the vehicle manoeuvres
+            // EK3_OPTIONS GpsHighGVelCheck adds the reported accuracy while the vehicle manoeuvres
             ftype obs_data_chk;
 #if EK3_FEATURE_EXTERNAL_NAV
             if (extNavUsedForVel) {
@@ -984,7 +984,7 @@ void NavEKF3_core::FuseVelPosNED()
             }
         }
 
-#if EK3_FEATURE_GPS_HIGH_G_DEWEIGHT
+#if EK3_FEATURE_GPS_HIGH_G_VEL_CHECK
         // after the aliasing check, so not on a step it has just found the IMU data bad
         if (!badIMUdata && (badIMUdata_ms != imuSampleTime_ms)) {
             ftype highGVarNE, highGVarD;
