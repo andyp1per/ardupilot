@@ -4,6 +4,7 @@ Fly Copter in SITL
 AP_FLAKE8_CLEAN
 '''
 
+import bisect
 import copy
 import logging
 import math
@@ -20478,7 +20479,7 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             "LOG_REPLAY": 1,
             "LOG_DISARMED": 1,
             "EK3_ENABLE": 1,
-            "EK3_OPTIONS": 16,
+            "EK3_OPTIONS": 1 << 4,  # GpsHighGVelCheck
         })
         self.reboot_sitl()
 
@@ -20487,36 +20488,50 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         current_log_filepath = self.current_onboard_log_filepath()
         self.progress("Current log path: %s" % str(current_log_filepath))
 
+        # pitches hard from a hover, which the IMU shows as a manoeuvre
         self.takeoffAndMoveAway()
-
-        self.progress("Pitch hard, so the IMU shows a manoeuvre")
-        self.set_rc(2, 1800)
-        self.delay_sim_time(3, reason="copter to accelerate east")
-        self.set_rc(2, 1500)
-        self.hover()
         self.do_RTL()
 
         self.reboot_sitl()
 
         # Replay matching proves nothing about the option unless it widened a
-        # check: replayed with it off, the GPS velocity test ratio must differ
+        # check: replayed with it off, the GPS velocity test ratio must be
+        # higher on some samples, lower on none, and the same in steady flight
         util.run_cmd(
             ['build/sitl/tool/Replay', '--parm', 'EK3_OPTIONS=0', current_log_filepath],
             directory=util.topdir(),
             checkfail=True,
             show=True,
-            output=True,
         )
         off_log_filepath = self.current_onboard_log_filepath()
+        # steady by the GPS: under 0.5 m/s/s for the last 4 s, by when the IMU's
+        # velocity change from any manoeuvre has leaked away
+        steady_accel_mss = 0.5
+        steady_time_us = 4000000
         flown = {}
+        unsteady_us = []
+        last_gps = None
         dfreader = self.dfreader_for_path(current_log_filepath)
         while True:
-            m = dfreader.recv_match(type='XKF4')
+            m = dfreader.recv_match(type=['XKF4', 'GPS'])
             if m is None:
                 break
-            flown[(m.TimeUS, m.C)] = m.SV
+            if m.get_type() == 'XKF4':
+                flown[(m.TimeUS, m.C)] = m.SV
+                continue
+            if m.I != 0 or m.Status < 3:
+                continue
+            crs = math.radians(m.GCrs)
+            gps = (m.TimeUS, m.Spd * math.cos(crs), m.Spd * math.sin(crs), m.VZ)
+            if last_gps is not None and gps[0] > last_gps[0]:
+                dt = (gps[0] - last_gps[0]) * 1.0e-6
+                if any(abs(gps[i] - last_gps[i]) > steady_accel_mss * dt for i in (1, 2, 3)):
+                    unsteady_us.append(gps[0])
+            last_gps = gps
         compared = 0
-        differ = 0
+        widened = 0
+        narrowed = 0
+        in_steady = 0
         dfreader = self.dfreader_for_path(off_log_filepath)
         while True:
             m = dfreader.recv_match(type='XKF4')
@@ -20526,11 +20541,22 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             if m.C < 100 or key not in flown:
                 continue
             compared += 1
-            if m.SV != flown[key]:
-                differ += 1
-        self.progress("GPS velocity test ratio differs on %u of %u EKF steps without the option" % (differ, compared))
-        if compared == 0 or differ == 0:
-            raise NotAchievedException("Option did not change the GPS velocity check (%u of %u steps)" % (differ, compared))
+            if m.SV == flown[key]:
+                continue
+            if m.SV > flown[key]:
+                widened += 1
+            else:
+                narrowed += 1
+            i = bisect.bisect_right(unsteady_us, m.TimeUS)
+            if i == 0 or m.TimeUS - unsteady_us[i - 1] > steady_time_us:
+                in_steady += 1
+        self.progress("Without the option the GPS velocity test ratio is higher on %u and lower on %u of %u XKF4 samples, "
+                      "%u in steady flight" % (widened, narrowed, compared, in_steady))
+        if compared == 0 or widened == 0:
+            raise NotAchievedException("Option did not widen the GPS velocity check (%u of %u samples)" % (widened, compared))
+        if narrowed != 0 or in_steady != 0:
+            raise NotAchievedException("Option narrowed the check on %u samples and changed it on %u in steady flight" %
+                                       (narrowed, in_steady))
 
         return current_log_filepath
 
